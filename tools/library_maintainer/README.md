@@ -167,22 +167,21 @@ python3 plex_library_maintainer.py --write
 
 This applies both safe M1 folder renames and safe M2 root-file moves.
 
-All write runs append to one mandatory audit history:
+Each write run creates its own mandatory JSON Lines audit log:
 
 ```text
-logs/renames.log
+logs/renames-YYYYMMDD-HHMMSS-microseconds.log
 ```
 
-The file is never truncated or replaced by the script. It is JSON Lines, so the
-complete rename history can be searched in one place. Each write run adds a
-`START` record with a `run_id`, and every rename records its own timestamp,
-the same `run_id`, original source path, resulting target path, library, title,
-and year. Failed rename attempts are recorded as `ERROR` entries.
+Files are created exclusively (never truncated or overwritten); a numeric suffix
+is added if a name already exists. Existing legacy `logs/renames.log` files
+are preserved unchanged. Each run begins with a `START` record with a unique
+`run_id`. Every operation records its own timestamp, run ID, source and target,
+library, title and year. Failed operations are recorded as `ERROR` entries.
 
-Each entry is flushed immediately, so the history remains useful even if a run
-is interrupted. If the audit log cannot be opened for append, the script refuses
-to perform any rename. The `*.log` pattern is ignored by Git, so this local
-history is not committed.
+Entries are flushed immediately. If a new audit log cannot be created or its
+header cannot be written, the tool refuses to perform the write operation.
+The `*.log` pattern is ignored by Git; keep audit logs private.
 
 The filesystem operation performed in M1 is renaming the movie's first directory immediately below the selected library root to the Plex title, adding the year when Plex provides one:
 

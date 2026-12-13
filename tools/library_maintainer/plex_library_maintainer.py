@@ -335,23 +335,35 @@ def suspicious_title_match(plan: FolderPlan):
 
 
 def create_rename_log():
-    """Open the single append-only JSON-lines rename audit history."""
+    """Create a separate, exclusive JSON-lines audit log for each write run."""
     log_dir = Path("logs")
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    log_path = log_dir / "renames.log"
-    handle = log_path.open("a", encoding="utf-8")
-    run_id = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+    timestamp = datetime.now().astimezone()
+    base_id = timestamp.strftime("%Y%m%d-%H%M%S-%f")
+    index = 0
+    while True:
+        run_id = base_id if index == 0 else f"{base_id}-{index}"
+        log_path = log_dir / f"renames-{run_id}.log"
+        try:
+            handle = log_path.open("x", encoding="utf-8")
+            break
+        except FileExistsError:
+            index += 1
 
     header = {
-        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "timestamp": timestamp.isoformat(timespec="microseconds"),
         "status": "START",
         "run_id": run_id,
         "tool": "PlexLibraryMaintainer",
         "mode": "write",
     }
-    handle.write(json.dumps(header, ensure_ascii=False) + "\n")
-    handle.flush()
+    try:
+        handle.write(json.dumps(header, ensure_ascii=False) + "\n")
+        handle.flush()
+    except BaseException:
+        handle.close()
+        raise
     return log_path, handle, run_id
 
 
