@@ -2,6 +2,7 @@
 """Regression tests for generic track-merger alignment behaviour."""
 
 import importlib.util
+import sys
 import math
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ MODULE_PATH = (
 spec = importlib.util.spec_from_file_location("plex_track_merger", MODULE_PATH)
 module = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
+sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 
 

@@ -45,6 +45,7 @@ class MaintenanceOutputTests(unittest.TestCase):
             self.assertIn("[RENAME]", path.read_text(encoding="utf-8"))
             self.assertIn("Summary", path.read_text(encoding="utf-8"))
             before = path.read_bytes()
-            with patch.object(sys, "argv", ["maintainer", "--log-file", str(path)]):
+            with patch.object(sys, "argv", ["maintainer", "--log-file", str(path)]), contextlib.redirect_stderr(io.StringIO()) as stderr:
                 self.assertEqual(lm.main(), 2)
+            self.assertIn("[FATAL] Could not create report", stderr.getvalue())
             self.assertEqual(path.read_bytes(), before)
