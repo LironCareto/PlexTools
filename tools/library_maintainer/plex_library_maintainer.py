@@ -732,6 +732,70 @@ def export_review_preview(path, cases):
     return output
 
 
+def apply_association_review(path, cases, write, summary):
+    """Accept complete folder membership only; never modify Plex or media files."""
+    approved = defaultdict(list)
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if tuple(reader.fieldnames or ()) != REVIEW_FIELDS:
+            raise ValueError("unexpected review TSV columns")
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("malformed review TSV row")
+            action = row["Action"].strip().upper()
+            if not action:
+                continue
+            if action != "ASSOCIATE":
+                raise ValueError(f"unsupported review action: {action}")
+            folder = Path(row["Folder"])
+            def year(value):
+                return int(value) if value.strip() else None
+            primary = (row["Primary title"], year(row["Primary year"]))
+            member = (row["Associated title"], year(row["Associated year"]))
+            approved[folder].append((primary, member))
+    pending = []
+    for folder, rows in approved.items():
+        primaries = {primary for primary, _ in rows}
+        if len(primaries) != 1:
+            raise ValueError(f"inconsistent primary title: {folder}")
+        primary = next(iter(primaries))
+        members = [member for _, member in rows]
+        if primary in members or len(members) != len(set(members)):
+            raise ValueError(f"duplicate approved identity: {folder}")
+        if cases.get(folder) != {primary, *members}:
+            raise ValueError(f"approval is incomplete or stale: {folder}")
+        if folder.is_symlink() or not folder.is_dir() or read_association(folder) is not None:
+            raise ValueError(f"unsafe or already declared folder: {folder}")
+        data = {"schema_version": 1,
+                "primary_title": {"title": primary[0], "year": primary[1]},
+                "associated_titles": [{"title": title, "year": year} for title, year in members]}
+        association_members(data)
+        pending.append((folder, data))
+    summary(f"Metadata files to create: {len(pending)}")
+    if not write:
+        summary("DRY RUN ONLY. Nothing was changed.")
+        return 0
+    if not pending:
+        return 0
+    log_path, audit, run_id = create_rename_log()
+    summary(f"Association audit log: {log_path}")
+    with audit:
+        for folder, data in pending:
+            target = folder / "plextools.json"
+            if folder.is_symlink() or not folder.is_dir():
+                raise ValueError(f"folder changed after validation: {folder}")
+            record = {"run_id": run_id, "target": str(target), "data": data}
+            audit.write(json.dumps(dict(record, status="METADATA_INTENT"), ensure_ascii=False) + "\n")
+            audit.flush()
+            # Exclusive create, never overwrite a local declaration.
+            with target.open("x", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+            audit.write(json.dumps(dict(record, status="METADATA_CREATED"), ensure_ascii=False) + "\n")
+            audit.flush()
+    return 0
+
+
 def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
@@ -4334,6 +4398,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Filter M1/M2 proposals by comma-separated categories (repeatable); cosmetic selects all purely cosmetic changes.")
     maintenance.add_argument("--rename-preview", type=Path, metavar="FILE",
                              help="Export actionable M1/M2 proposals to a new TSV file for review (read-only).")
+    maintenance.add_argument("--apply-review", type=Path, metavar="FILE",
+                             help="Validate approved ASSOCIATE rows; add --write to create metadata.")
     maintenance.add_argument("--review-preview", type=Path, metavar="FILE",
                              help="Export editable associated-title review TSV.")
     maintenance.add_argument("--analyze-residue", action="store_true",
@@ -4469,6 +4535,9 @@ def run_maintenance(args, report_handle=None) -> int:
     normal_mode = not (args.report or args.list_libraries or args.analyze_residue or
                        args.analyze_collisions or args.plan_collisions or
                        args.merge_collision or args.merge_ready_collisions)
+    if args.apply_review is not None and (not normal_mode or args.review_preview or args.rename_preview or args.category):
+        print("[FATAL] --apply-review requires standalone maintenance.", file=sys.stderr)
+        return 2
     if args.review_preview is not None and (not normal_mode or args.write or args.rename_preview or args.category):
         print("[FATAL] --review-preview requires standalone read-only maintenance.", file=sys.stderr)
         return 2
@@ -4480,7 +4549,7 @@ def run_maintenance(args, report_handle=None) -> int:
     if selected_categories and not normal_mode:
         print("[FATAL] --category is only supported for normal M1/M2 maintenance.", file=sys.stderr)
         return 2
-    if args.write and normal_mode and not selected_categories:
+    if args.write and normal_mode and not selected_categories and args.apply_review is None:
         print("[FATAL] M1/M2 --write requires explicit --category selection.", file=sys.stderr)
         return 2
     if args.write and normal_mode and "root_file_move" in selected_categories and len(selected_categories) != 1:
@@ -4724,6 +4793,13 @@ def run_maintenance(args, report_handle=None) -> int:
         return 2
     finally:
         conn.close()
+
+    if args.apply_review is not None:
+        try:
+            return apply_association_review(args.apply_review, association_cases, args.write, summary)
+        except (OSError, ValueError, csv.Error) as exc:
+            print(f"[FATAL] {exc}", file=sys.stderr)
+            return 2
 
     if args.review_preview is not None:
         try:

@@ -35,3 +35,20 @@ class ReviewTests(unittest.TestCase):
         folder = Path("Example (2000)")
         rows = list(lm.association_preview_rows({folder: {("Example", 2000), ("Short", 2001)}}))
         self.assertEqual(rows, [(str(folder), "Example", 2000, "Short", 2001, "")])
+
+    def test_review_import(self):
+        import csv
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "Example (2000)"
+            folder.mkdir()
+            path = Path(tmp) / "review.tsv"
+            cases = {folder: {("Example", 2000), ("Short", 2001)}}
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle, delimiter="\t")
+                writer.writerow(lm.REVIEW_FIELDS)
+                writer.writerow([str(folder), "Example", 2000, "Short", 2001, "ASSOCIATE"])
+            self.assertEqual(lm.apply_association_review(path, cases, False, lambda *args: None), 0)
+            self.assertFalse((folder / "plextools.json").exists())
+            with self.assertRaises(ValueError):
+                lm.apply_association_review(path, {}, False, lambda *args: None)

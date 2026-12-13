@@ -397,3 +397,5 @@ Well-formed non-trailing edition markers are preserved in proposed canonical nam
 Local `plextools.json` schema version 1 declares `primary_title` (title/year) and `associated_titles` (array of title/year objects, optionally relationship/type). Exact indexed membership is required; mismatches and invalid metadata protect the folder and generate a review. Titles and years are the initial identity keys; external IDs are not yet queried. No Plex metadata is modified.
 
 Use `--review-preview reviews.tsv` to export association candidates. A unique canonical folder-name match suggests the primary title. Ambiguous primary titles are left blank for manual resolution. Empty exports are skipped; TSV names are timestamped and exclusive.
+
+Mark `ASSOCIATE` on every associated member of a folder and fill the primary title/year when no unique suggestion exists. Leave unresolved folders blank. `--apply-review FILE` validates the complete approval against current indexed membership; add `--write` to create the JSON with an audit log. Existing declarations are never overwritten in this initial implementation; mismatches require manual correction. No media moves are performed.
