@@ -340,3 +340,13 @@ MIT. See [LICENSE](LICENSE).
 ---
 
 Plex is a trademark of Plex, Inc. This project is not affiliated with or endorsed by Plex.
+
+## Experimental title residue analysis
+
+Run a standalone, read-only diagnostic before enabling edition-aware renaming:
+
+```bash
+python3 plex_library_maintainer.py --analyze-residue --log-file residues.log
+```
+
+The report compares each indexed top-level movie folder or loose file with its Plex title and year. It removes recognized technical/release tokens from the residual text, reports possible edition labels, unexplained material, and titles that could not be matched uniquely, and counts recurring residues. Use `--verbose` for console detail. The default output is a summary. This mode does not change M1/M2/M3 behavior or apply proposed edition tags. It rejects write and other operation modes. Edition candidates are heuristic and require review; translated titles and spelling differences may be unmatched.

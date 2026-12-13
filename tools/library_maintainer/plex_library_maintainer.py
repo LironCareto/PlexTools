@@ -517,6 +517,105 @@ def movie_rows(
     ).fetchall()
 
 
+def analyze_title_residue(name: str, title: str, year: int | None):
+    """Classify only evidence outside an identifiable Plex title.
+
+    Unknown material is never silently discarded. This is diagnostic only.
+    """
+    def tokens(value):
+        return list(re.finditer(r"[^\W_]+(?:['’][^\W_]+)*", value, re.UNICODE))
+
+    def key(value):
+        return unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
+
+    markers = list(re.finditer(r"\{edition-([^{}]+)\}", name, re.I))
+    if len(markers) > 1 or name.casefold().count("{edition") != len(markers):
+        return "UNKNOWN", name, "", "multiple or malformed edition markers"
+    explicit = markers[0].group(1).strip() if markers else ""
+    if markers and not explicit:
+        return "UNKNOWN", name, "", "empty edition marker"
+    clean = re.sub(r"\{edition-[^{}]+\}", " ", name, flags=re.I)
+    title_tokens = [key(m.group()) for m in tokens(title)]
+    name_tokens = tokens(clean)
+    keys = [key(m.group()) for m in name_tokens]
+    if not title_tokens:
+        return "UNMATCHED", name, "", "no usable title tokens"
+    matches = [
+        i for i in range(len(keys) - len(title_tokens) + 1)
+        if keys[i:i + len(title_tokens)] == title_tokens
+    ]
+    if len(matches) != 1:
+        return "UNMATCHED", name, explicit, "title not uniquely identified"
+    i = matches[0]
+    start, end = name_tokens[i].start(), name_tokens[i + len(title_tokens) - 1].end()
+    residue = (clean[:start] + " " + clean[end:]).strip()
+    if year is not None:
+        residue = re.sub(r"(?<!\w)" + re.escape(str(year)) + r"(?!\w)", " ", residue, count=1)
+    residue = residue.strip(" ._-,:;[](){}?!¿")
+    technical = (
+        r"(?<!\w)(?:[248]k|[0-9]{3,4}[pi]|[hx][ ._-]?26[45]|hevc|avc|av1|"
+        r"mpeg[ ._-]?[24]|blu[ ._-]?ray|b[dr]rip|bdrip|web[ ._-]?(?:rip|dl)|"
+        r"dvd[ ._-]?rip|hdtv|remux|hdr10\+?|hdr|dolby[ ._-]?vision|"
+        r"8bit|10bit|12bit|aac|ac3|eac3|ddp|dts(?:[ ._-]?hd)?|truehd|"
+        r"[257]\.[01]|yts(?:\.[a-z]{2,3})?|rarbg)(?!\w)"
+    )
+    remaining = re.sub(technical, " ", residue, flags=re.I)
+    remaining = re.sub(r"[\[\](){}_.]+", " ", remaining)
+    remaining = re.sub(r"\s+", " ", remaining).strip(" -,:;")
+    if explicit:
+        if remaining:
+            return "UNKNOWN", residue, explicit, "explicit edition plus unexplained residue: " + remaining
+        return "EDITION", residue, explicit, "explicit Plex edition marker"
+    if not remaining:
+        return ("TECHNICAL" if residue else "CLEAN"), residue, "", "no unexplained text"
+    if re.fullmatch(r"[\w'’ -]+(?:\s+(?:cut|edition|version))", remaining, re.I) or re.fullmatch(r"unrated|uncut|redux|workprint", remaining, re.I):
+        return "EDITION", residue, remaining, "possible edition; review before applying"
+    return "UNKNOWN", residue, "", "unexplained text: " + remaining
+
+
+def print_residue_report(conn, libraries, path_maps, detail, summary):
+    """Inspect all indexed top-level folders and loose movie files, read-only."""
+    roots = library_root_paths(conn, [library.id for library in libraries], path_maps)
+    identities = defaultdict(set)
+    for row in movie_rows(conn, [library.id for library in libraries]):
+        path = apply_path_maps(row["file"], path_maps)
+        root, source = movie_source_folder(path, roots.get(int(row["library_section_id"]), set()))
+        if root is not None:
+            identities[(source if source is not None else path, source is None)].add(
+                (row["title"], row["year"])
+            )
+    counts = defaultdict(int)
+    frequencies = defaultdict(int)
+    for (source, loose), metadata in sorted(identities.items(), key=lambda item: str(item[0][0])):
+        if len(metadata) != 1 or not next(iter(metadata))[0]:
+            classification, residue, edition, reason = "UNMATCHED", "", "", "ambiguous or missing Plex identity"
+            title, year = "", None
+        else:
+            title, year = next(iter(metadata))
+            classification, residue, edition, reason = analyze_title_residue(
+                source.stem if loose else source.name, str(title), year
+            )
+        counts[classification] += 1
+        if residue:
+            frequencies[(classification, residue)] += 1
+        if classification != "CLEAN":
+            detail(f"[{classification}] {source}")
+            detail(f"  Plex title: {display_title_year(title, year)}")
+            detail(f"  Residue: {residue or '(none)'}")
+            if edition:
+                detail(f"  Edition candidate: {{edition-{edition}}}")
+            detail(f"  Reason: {reason}")
+    detail("\nResidue frequencies:")
+    for (classification, residue), count in sorted(frequencies.items(), key=lambda item: (-item[1], item[0])):
+        detail(f"{count:5} [{classification}] {residue}")
+    summary("Residue analysis (read-only)")
+    summary(f"Items examined: {len(identities)}")
+    for classification in ("CLEAN", "TECHNICAL", "EDITION", "UNKNOWN", "UNMATCHED"):
+        summary(f"{classification:12}: {counts[classification]}")
+    summary("No media files or Plex databases were modified.")
+    return 0
+
+
 def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
@@ -3841,6 +3940,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    maintenance.add_argument("--analyze-residue", action="store_true",
+                             help="Read-only analysis of text outside the Plex movie title and year.")
+
     collisions = parser.add_argument_group("M3 - folder collision handling")
     collisions.add_argument(
         "--analyze-collisions",
@@ -3966,6 +4068,12 @@ def run_maintenance(args, report_handle=None) -> int:
             args.merge_collision or args.merge_ready_collisions):
         print("[FATAL] --log-file supports normal maintenance and M3 diagnostics only.",
               file=sys.stderr)
+        return 2
+
+    if args.analyze_residue and (args.write or args.report or args.list_libraries or
+            args.analyze_collisions or args.plan_collisions or args.merge_collision or
+            args.merge_ready_collisions or args.accept_title_mismatch):
+        print("[FATAL] --analyze-residue is a standalone read-only mode.", file=sys.stderr)
         return 2
 
     if (args.analyze_collisions or args.plan_collisions) and args.write:
@@ -4149,6 +4257,12 @@ def run_maintenance(args, report_handle=None) -> int:
             for error in selection_errors:
                 print(f"[FATAL] {error}", file=sys.stderr)
             return 2
+
+        if args.analyze_residue:
+            result = print_residue_report(conn, libraries, path_maps, detail, summary)
+            if report_handle is not None:
+                print(f"Detailed report: {args.log_file}")
+            return result
 
         if args.report == "duplicates":
             return print_duplicate_report(
