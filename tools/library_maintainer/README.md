@@ -275,8 +275,8 @@ The tool refuses to guess when a rename is not clearly safe. Examples include:
 - One source folder associated with more than one Plex title/year.
 - Two source folders that would normalize to the same destination.
 - A destination folder that already exists.
-- A target name that remains unsafe after the explicit `:` → `;` and
-  `?` → `¿` substitutions. When no year is available, trailing spaces and
+- A target name that remains unsafe after the explicit `:` → `.` and
+  removal of `?` and `¿`. When no year is available, trailing spaces and
   dots are removed from the Plex title because they would become the final
   character of the folder name. Remaining path separators/reserved characters,
   control characters, DSM-reserved `._` prefixes, and unsafe trailing
@@ -293,7 +293,7 @@ For reporting, these categories are kept separate:
 - `[MOVE]`: M2 proposes moving a Plex-indexed movie file from the library root
   into its canonical movie folder.
 - `[UNSAFE NAME]`: Plex's title would produce a target that M1 refuses to
-  create after the two explicit title substitutions.
+  create after the explicit title normalization rules.
 - `[SUSPICIOUS]`: Plex metadata may be correct, translated, transliterated, or
   simply wrong, but the current folder and Plex title are too dissimilar for M1
   to rename automatically.
