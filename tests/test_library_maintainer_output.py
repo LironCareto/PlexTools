@@ -134,9 +134,19 @@ class MaintenanceOutputTests(unittest.TestCase):
     def test_technical_tags_write_is_enabled_but_other_categories_remain_blocked(self):
         self.assertIn("technical_tags", lm.WRITE_CATEGORIES)
         self.assertNotIn("technical_tags", lm.COSMETIC_CATEGORIES)
-        self.assertEqual(lm.WRITE_CATEGORIES, lm.COSMETIC_CATEGORIES | {"technical_tags"})
+        self.assertEqual(lm.WRITE_CATEGORIES, lm.COSMETIC_CATEGORIES | {"technical_tags", "missing_year"})
         for flags in (["--write", "--category", "technical_tags"],
                       ["--write", "--category", "technical_tags,cosmetic"]):
             with self.subTest(flags=flags), patch.object(sys, "argv", ["maintainer", *flags]), patch.object(lm, "load_config", side_effect=RuntimeError("config reached")):
                 with self.assertRaisesRegex(RuntimeError, "config reached"):
                     lm.main()
+
+    def test_missing_year_write_is_enabled(self):
+        for flags in (["--write", "--category", "missing_year"],
+                      ["--write", "--category", "missing_year,technical_tags,cosmetic"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["maintainer", *flags]), patch.object(lm, "load_config", side_effect=RuntimeError("config reached")):
+                with self.assertRaisesRegex(RuntimeError, "config reached"):
+                    lm.main()
+        for category in ("year_change", "title_change", "edition_detected", "root_file_move"):
+            with self.subTest(category=category), patch.object(sys, "argv", ["maintainer", "--write", "--category", "missing_year," + category]), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(lm.main(), 2)

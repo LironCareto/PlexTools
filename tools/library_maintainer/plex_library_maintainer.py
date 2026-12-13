@@ -3869,7 +3869,7 @@ RENAME_CATEGORIES = (
     "year_change", "title_change", "root_file_move", "mixed", "unknown",
 )
 COSMETIC_CATEGORIES = frozenset(RENAME_CATEGORIES[:4])
-WRITE_CATEGORIES = COSMETIC_CATEGORIES | {"technical_tags"}
+WRITE_CATEGORIES = COSMETIC_CATEGORIES | {"technical_tags", "missing_year"}
 
 
 def rename_category(source, target, title, year):
@@ -4215,7 +4215,7 @@ def run_maintenance(args, report_handle=None) -> int:
         print("[FATAL] M1/M2 --write requires explicit --category selection.", file=sys.stderr)
         return 2
     if args.write and normal_mode and not selected_categories <= WRITE_CATEGORIES:
-        print("[FATAL] Only cosmetic and technical_tags writes are enabled until edition-aware safety checks are integrated.", file=sys.stderr)
+        print("[FATAL] Only cosmetic, technical_tags and missing_year writes are enabled until edition-aware safety checks are integrated.", file=sys.stderr)
         return 2
 
     if args.rename_preview is not None and (args.write or args.report or args.list_libraries or
@@ -4664,7 +4664,7 @@ def run_maintenance(args, report_handle=None) -> int:
         summary(f"Rename audit log    : {rename_log_path}")
 
     if not args.write:
-        summary("\nDRY RUN ONLY. Nothing was changed. M1/M2 writes require explicit --category selection; only cosmetic and technical_tags writes are currently enabled.")
+        summary("\nDRY RUN ONLY. Nothing was changed. M1/M2 writes require explicit --category selection; only cosmetic, technical_tags and missing_year writes are currently enabled.")
 
     if report_handle is not None:
         print(f"Detailed report: {args.log_file}")
