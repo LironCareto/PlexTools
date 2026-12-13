@@ -3851,16 +3851,101 @@ def validate_plans(
     return actionable, review, collision_reports, already_normalized
 
 
+RENAME_CATEGORIES = (
+    "punctuation", "capitalization", "whitespace", "cosmetic_mixed",
+    "technical_tags", "missing_year", "edition_format", "edition_detected",
+    "year_change", "title_change", "root_file_move", "mixed", "unknown",
+)
+COSMETIC_CATEGORIES = frozenset(RENAME_CATEGORIES[:4])
+
+
+def rename_category(source, target, title, year):
+    """Classify a complete proposal, never discarding edition text as cosmetic."""
+    def split_marker(value):
+        marker = trailing_edition_marker(value)
+        return (value[:-len(marker)].rstrip(), marker) if marker else (value, None)
+
+    old, old_marker = split_marker(source)
+    new, new_marker = split_marker(target)
+    if old_marker != new_marker or "{edition" in old.casefold() or "{edition" in new.casefold():
+        return "edition_format" if old_marker and new_marker else "unknown"
+
+    def punctuation_key(value):
+        # Only approved punctuation substitutions, including legacy semicolons.
+        return re.sub(r"[.;:?!¿]", "", value)
+
+    def whitespace_key(value):
+        return "".join(value.split())
+
+    def combined(value):
+        return whitespace_key(punctuation_key(value)).casefold()
+
+    if combined(old) == combined(new):
+        if old.casefold() == new.casefold():
+            return "capitalization"
+        if " ".join(old.split()) == " ".join(new.split()):
+            return "whitespace"
+        if punctuation_key(old) == punctuation_key(new):
+            return "punctuation"
+        # Require identical token boundaries except spaces next to approved
+        # punctuation; never treat arbitrary word joining as cosmetic.
+        def boundaries(value):
+            value = re.sub(r"\s*([.;:?!¿])\s*", r"\1", value)
+            return " ".join(punctuation_key(value).split()).casefold()
+        if boundaries(old) == boundaries(new):
+            return "cosmetic_mixed"
+        return "unknown"
+
+    old_years = re.findall(r"\((\d{4})\)", old)
+    new_years = re.findall(r"\((\d{4})\)", new)
+    status, _, edition, _ = analyze_title_residue(old, title, year)
+    if status == "EDITION" or edition:
+        return "edition_detected"
+    if old_years and new_years and old_years != new_years:
+        return "year_change"
+    if status == "TECHNICAL":
+        return "technical_tags"
+    if not old_years and new_years and old == re.sub(r" \(\d{4}\)$", "", new):
+        return "missing_year"
+    if status == "UNMATCHED":
+        return "title_change"
+    if status == "CLEAN":
+        return "mixed"
+    return "unknown"
+
+
+def parse_rename_categories(values):
+    selected = set()
+    for value in values:
+        for item in value.split(","):
+            item = item.strip().lower().replace("-", "_")
+            if item == "cosmetic":
+                selected.update(COSMETIC_CATEGORIES)
+            elif item in RENAME_CATEGORIES:
+                selected.add(item)
+            else:
+                raise ValueError(f"unknown rename category: {item!r}")
+    return selected
+
+
+def categorize_maintenance(folder_plans, root_plans):
+    groups = {name: [] for name in RENAME_CATEGORIES}
+    for plan in folder_plans:
+        groups[rename_category(plan.source.name, plan.target.name, plan.title, plan.year)].append(plan)
+    groups["root_file_move"].extend(root_plans)
+    return groups
+
+
 def export_rename_preview(path, folder_plans, root_plans):
     """Export actionable proposals only; never overwrite an existing report."""
     with path.open("x", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t")
-        writer.writerow(["Operation", "Library", "Current name", "Proposed name",
+        writer.writerow(["Operation", "Category", "Library", "Current name", "Proposed name",
                          "Current path", "Proposed path"])
         for operation, plans in (("RENAME", folder_plans), ("MOVE", root_plans)):
             for plan in plans:
                 proposed_name = plan.target.name if operation == "RENAME" else str(Path(plan.target.parent.name) / plan.target.name)
-                writer.writerow([operation, plan.library_name, plan.source.name,
+                writer.writerow([operation, "root_file_move" if operation == "MOVE" else rename_category(plan.source.name, plan.target.name, plan.title, plan.year), plan.library_name, plan.source.name,
                                  proposed_name, str(plan.source), str(plan.target)])
 
 
@@ -3953,6 +4038,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    maintenance.add_argument("--category", action="append", default=[], metavar="LIST",
+                             help="Filter M1/M2 proposals by comma-separated categories (repeatable); cosmetic selects all purely cosmetic changes.")
     maintenance.add_argument("--rename-preview", type=Path, metavar="FILE",
                              help="Export actionable M1/M2 proposals to a new TSV file for review (read-only).")
     maintenance.add_argument("--analyze-residue", action="store_true",
@@ -4083,6 +4170,24 @@ def run_maintenance(args, report_handle=None) -> int:
             args.merge_collision or args.merge_ready_collisions):
         print("[FATAL] --log-file supports normal maintenance and M3 diagnostics only.",
               file=sys.stderr)
+        return 2
+
+    normal_mode = not (args.report or args.list_libraries or args.analyze_residue or
+                       args.analyze_collisions or args.plan_collisions or
+                       args.merge_collision or args.merge_ready_collisions)
+    try:
+        selected_categories = parse_rename_categories(args.category)
+    except ValueError as exc:
+        print(f"[FATAL] {exc}", file=sys.stderr)
+        return 2
+    if selected_categories and not normal_mode:
+        print("[FATAL] --category is only supported for normal M1/M2 maintenance.", file=sys.stderr)
+        return 2
+    if args.write and normal_mode and not selected_categories:
+        print("[FATAL] M1/M2 --write requires explicit --category selection.", file=sys.stderr)
+        return 2
+    if args.write and normal_mode and not selected_categories <= COSMETIC_CATEGORIES:
+        print("[FATAL] Only cosmetic category writes are enabled until edition-aware safety checks are integrated.", file=sys.stderr)
         return 2
 
     if args.rename_preview is not None and (args.write or args.report or args.list_libraries or
@@ -4349,6 +4454,24 @@ def run_maintenance(args, report_handle=None) -> int:
     suspicious = suspicious + root_suspicious
     review = build_review + validation_review
 
+    if normal_mode:
+        groups = categorize_maintenance(actionable, root_actionable)
+        summary("Proposals by category")
+        summary("=====================")
+        for category, items in groups.items():
+            summary(f"{category:20}: {len(items)}")
+        summary(f"{'total':20}: {sum(len(items) for items in groups.values())}")
+        if selected_categories:
+            actionable = [plan for category, items in groups.items()
+                          if category in selected_categories and category != "root_file_move"
+                          for plan in items]
+            root_actionable = groups["root_file_move"] if "root_file_move" in selected_categories else []
+            summary("Selected categories: " + ", ".join(sorted(selected_categories)))
+            summary(f"Selected proposals: {len(actionable) + len(root_actionable)}")
+        else:
+            actionable = [plan for category, items in groups.items()
+                          if category != "root_file_move" for plan in items]
+
     if args.rename_preview is not None:
         try:
             export_rename_preview(args.rename_preview, actionable, root_actionable)
@@ -4503,7 +4626,7 @@ def run_maintenance(args, report_handle=None) -> int:
         summary(f"Rename audit log    : {rename_log_path}")
 
     if not args.write:
-        summary("\nDRY RUN ONLY. Nothing was changed. Add --write to apply folder renames and root-file moves.")
+        summary("\nDRY RUN ONLY. Nothing was changed. M1/M2 writes require explicit --category selection; only cosmetic writes are currently enabled.")
 
     if report_handle is not None:
         print(f"Detailed report: {args.log_file}")

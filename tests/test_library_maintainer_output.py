@@ -92,3 +92,17 @@ class MaintenanceOutputTests(unittest.TestCase):
             with patch.object(sys, "argv", ["maintainer", "--rename-preview", str(path), "--write"]), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(lm.main(), 2)
             self.assertFalse(path.exists())
+
+    def test_category_filter_and_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "preview.tsv"
+            output = self.run_preview("--category", "cosmetic", "--rename-preview", str(path))
+            self.assertIn("Selected proposals: 0", output)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                self.assertEqual(list(csv.DictReader(handle, delimiter="\t")), [])
+
+    def test_write_requires_explicit_safe_categories(self):
+        for flags in (["--write"], ["--write", "--category", "unknown"],
+                      ["--write", "--category", "root_file_move"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["maintainer", *flags]), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(lm.main(), 2)

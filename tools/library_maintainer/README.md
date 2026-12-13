@@ -360,3 +360,12 @@ python3 plex_library_maintainer.py --rename-preview rename-preview.tsv
 ```
 
 Open the TSV in a spreadsheet or text editor. Current and proposed names appear in adjacent columns, followed by complete paths. For loose files the proposed name includes the destination folder. Blocked and suspicious operations are excluded; use the detailed log to review these separately. The preview never overwrites an existing file and cannot be combined with write or other operation modes. It is an informational export, not an executable approval plan. Keep it private because it contains local paths. Edition inference is not yet integrated into maintenance; do not apply plans that could discard edition information.
+
+## Category-based maintenance
+
+Normal M1/M2 runs show a category breakdown of actionable proposals. Use repeatable `--category` flags or comma-separated names to filter both the dry-run and TSV export. `cosmetic` selects punctuation, capitalization, whitespace and cosmetic_mixed. Other categories are diagnostic and provisional until edition-aware maintenance is integrated. Normal M1/M2 writes require an explicit category selection and currently accept only cosmetic categories. M3 execution is unchanged. The write command recomputes proposals; it is not yet a saved-plan executor. Example:
+
+```bash
+python3 plex_library_maintainer.py --category cosmetic --rename-preview cosmetic.tsv
+python3 plex_library_maintainer.py --category cosmetic --write
+```
