@@ -19,3 +19,7 @@ class ReviewTests(unittest.TestCase):
         ]:
             with self.subTest(message=message):
                 self.assertEqual(lm.review_reason(message), expected)
+
+    def test_edition_position(self):
+        self.assertEqual(lm.rename_category("Example {edition-Extended} (2000)", "Example (2000) {edition-Extended}", "Example", 2000), "edition_format")
+        self.assertIsNone(lm.positioned_edition_marker("Example {edition-A} {edition-B}"))

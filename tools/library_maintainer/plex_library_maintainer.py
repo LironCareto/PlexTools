@@ -205,6 +205,16 @@ def unsafe_component_reason(value: str):
     return None
 
 
+def positioned_edition_marker(name):
+    markers = list(re.finditer(r"\{edition-([^{}]+)\}", name, re.I))
+    if len(markers) != 1 or name.casefold().count("{edition") != 1:
+        return None
+    match = markers[0]
+    if not match.group(1).strip():
+        return None
+    return match.group()
+
+
 def trailing_edition_marker(source_name: str):
     """Return a trailing {edition-...} marker exactly as written.
 
@@ -731,8 +741,8 @@ def build_plans(
 
         title, year, library_id = next(iter(metadata_set))
 
-        edition_marker = trailing_edition_marker(source.name)
-        if "{edition-" in source.name.casefold() and edition_marker is None:
+        edition_marker = positioned_edition_marker(source.name)
+        if "{edition" in source.name.casefold() and edition_marker is None:
             skipped += 1
             review.append(
                 f"[REVIEW] {source}: malformed or non-trailing edition marker; "
@@ -4039,6 +4049,13 @@ def rename_category(source, target, title, year):
 
     old, old_marker = split_marker(source)
     new, new_marker = split_marker(target)
+    positioned = positioned_edition_marker(source)
+    if positioned and positioned == new_marker and old_marker is None:
+        without = source.replace(positioned, "").strip()
+        without = re.sub(r" {2,}", " ", without)
+        if without == new:
+            return "edition_format"
+        return "mixed"
     if old_marker != new_marker or "{edition" in old.casefold() or "{edition" in new.casefold():
         return "edition_format" if old_marker and new_marker else "unknown"
 

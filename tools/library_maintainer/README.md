@@ -391,3 +391,5 @@ Root move summaries explicitly report candidate, blocked and ready counts and re
 Review summaries break down blocked cases by reason without changing write eligibility.
 
 Physical collection folders (not Plex collections) are preserved by M1/M3. Set `tools.library_maintainer.collection_prefix` in config to change the default `_`; an empty string disables recognition. Other tools are unaffected.
+
+Well-formed non-trailing edition markers are preserved in proposed canonical names. Pure repositioning is classified as `edition_format`; it remains preview-only pending review. Malformed or repeated markers are blocked.
