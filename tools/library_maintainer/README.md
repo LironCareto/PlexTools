@@ -350,3 +350,13 @@ python3 plex_library_maintainer.py --analyze-residue --log-file residues.log
 ```
 
 The report compares each indexed top-level movie folder or loose file with its Plex title and year. It removes recognized technical/release tokens from the residual text, reports possible edition labels, unexplained material, and titles that could not be matched uniquely, and counts recurring residues. Use `--verbose` for console detail. The default output is a summary. This mode does not change M1/M2/M3 behavior or apply proposed edition tags. It rejects write and other operation modes. Edition candidates are heuristic and require review; translated titles and spelling differences may be unmatched.
+
+## Side-by-side rename preview
+
+Use normal dry-run maintenance with `--rename-preview FILE` to export actionable folder renames and root-file moves in a UTF-8 TSV file (with BOM for spreadsheet compatibility):
+
+```bash
+python3 plex_library_maintainer.py --rename-preview rename-preview.tsv
+```
+
+Open the TSV in a spreadsheet or text editor. Current and proposed names appear in adjacent columns, followed by complete paths. For loose files the proposed name includes the destination folder. Blocked and suspicious operations are excluded; use the detailed log to review these separately. The preview never overwrites an existing file and cannot be combined with write or other operation modes. It is an informational export, not an executable approval plan. Keep it private because it contains local paths. Edition inference is not yet integrated into maintenance; do not apply plans that could discard edition information.

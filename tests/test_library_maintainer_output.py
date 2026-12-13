@@ -1,5 +1,6 @@
 """Regression tests for normal maintenance output."""
 import contextlib
+import csv
 import io
 import sys
 import tempfile
@@ -70,3 +71,24 @@ class MaintenanceOutputTests(unittest.TestCase):
         output = self.run_preview(collisions=["collision detail"])
         self.assertNotIn("collision detail", output)
         self.assertIn("Summary", output)
+
+    def test_rename_preview(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "preview.tsv"
+            self.run_preview("--rename-preview", str(path))
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["Current name"], "old")
+            self.assertEqual(rows[0]["Proposed name"], "new")
+            before = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                lm.export_rename_preview(path, [], [])
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_rename_preview_rejects_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "preview.tsv"
+            with patch.object(sys, "argv", ["maintainer", "--rename-preview", str(path), "--write"]), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(lm.main(), 2)
+            self.assertFalse(path.exists())

@@ -3851,6 +3851,19 @@ def validate_plans(
     return actionable, review, collision_reports, already_normalized
 
 
+def export_rename_preview(path, folder_plans, root_plans):
+    """Export actionable proposals only; never overwrite an existing report."""
+    with path.open("x", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle, delimiter="\t")
+        writer.writerow(["Operation", "Library", "Current name", "Proposed name",
+                         "Current path", "Proposed path"])
+        for operation, plans in (("RENAME", folder_plans), ("MOVE", root_plans)):
+            for plan in plans:
+                proposed_name = plan.target.name if operation == "RENAME" else str(Path(plan.target.parent.name) / plan.target.name)
+                writer.writerow([operation, plan.library_name, plan.source.name,
+                                 proposed_name, str(plan.source), str(plan.target)])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -3940,6 +3953,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    maintenance.add_argument("--rename-preview", type=Path, metavar="FILE",
+                             help="Export actionable M1/M2 proposals to a new TSV file for review (read-only).")
     maintenance.add_argument("--analyze-residue", action="store_true",
                              help="Read-only analysis of text outside the Plex movie title and year.")
 
@@ -4068,6 +4083,12 @@ def run_maintenance(args, report_handle=None) -> int:
             args.merge_collision or args.merge_ready_collisions):
         print("[FATAL] --log-file supports normal maintenance and M3 diagnostics only.",
               file=sys.stderr)
+        return 2
+
+    if args.rename_preview is not None and (args.write or args.report or args.list_libraries or
+            args.analyze_residue or args.analyze_collisions or args.plan_collisions or
+            args.merge_collision or args.merge_ready_collisions):
+        print("[FATAL] --rename-preview requires normal read-only M1/M2 maintenance.", file=sys.stderr)
         return 2
 
     if args.analyze_residue and (args.write or args.report or args.list_libraries or
@@ -4327,6 +4348,14 @@ def run_maintenance(args, report_handle=None) -> int:
     root_actionable, root_suspicious = split_suspicious_plans(root_file_plans, "M2")
     suspicious = suspicious + root_suspicious
     review = build_review + validation_review
+
+    if args.rename_preview is not None:
+        try:
+            export_rename_preview(args.rename_preview, actionable, root_actionable)
+        except (OSError, UnicodeError, csv.Error) as exc:
+            print(f"[FATAL] Could not export rename preview: {exc}", file=sys.stderr)
+            return 2
+        summary(f"Rename preview: {args.rename_preview}")
 
     detail("PlexLibraryMaintainer")
     detail("====================")
