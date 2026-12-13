@@ -643,6 +643,7 @@ def print_residue_report(conn, libraries, path_maps, detail, summary):
 def review_reason(message):
     """Classify existing diagnostic messages without changing their safety rules."""
     rules = (
+        ("local association metadata", "association_metadata"),
         ("multiple Plex identities", "multiple_identities"),
         ("malformed or non-trailing edition marker", "edition_marker"),
         ("missing title", "missing_title"),
@@ -663,12 +664,47 @@ def review_reason(message):
     return next((reason for fragment, reason in rules if fragment in message), "other")
 
 
+def association_members(data):
+    """Validate version 1 local metadata and return the exact declared identities."""
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+        raise ValueError("unsupported local metadata schema")
+    def identity(item):
+        if not isinstance(item, dict) or not isinstance(item.get("title"), str) or not item["title"].strip():
+            raise ValueError("invalid associated title")
+        year = item.get("year")
+        if year is not None and type(year) is not int:
+            raise ValueError("invalid year")
+        return item["title"], year
+    associated = data.get("associated_titles")
+    if not isinstance(associated, list) or not associated:
+        raise ValueError("associated_titles must be a nonempty array")
+    members = [identity(data.get("primary_title"))] + [identity(item) for item in associated]
+    if len(set(members)) != len(members):
+        raise ValueError("duplicate declared identity")
+    return set(members)
+
+
+def read_association(folder):
+    path = folder / "plextools.json"
+    if path.is_symlink() or folder.is_symlink():
+        raise ValueError("unsafe local metadata path")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ValueError("local metadata is not a regular file")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    association_members(data)
+    return data
+
+
 def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
     path_maps: list[tuple[str, str]],
     collection_prefix: str = "_",
     preserved=None,
+    association_cases=None,
+    validated_associations=None,
 ) -> tuple[list[FolderPlan], list[RootFilePlan], list[str], list[str], int]:
     library_by_id = {library.id: library for library in libraries}
     roots = library_root_paths(conn, list(library_by_id), path_maps)
@@ -720,7 +756,23 @@ def build_plans(
             if preserved is not None:
                 preserved.append(source)
             continue
+        identities = {(title, year) for title, year, _ in metadata_set}
+        try:
+            local = read_association(source)
+            if local is not None:
+                if association_members(local) != identities or len(metadata_set) != len(identities):
+                    raise ValueError("declared identities differ from indexed identities")
+                skipped += 1
+                if validated_associations is not None:
+                    validated_associations.append(source)
+                continue
+        except (OSError, ValueError) as exc:
+            skipped += 1
+            review.append(f"[REVIEW] {source}: local association metadata: {exc}")
+            continue
         if len(metadata_set) != 1:
+            if association_cases is not None and len(identities) == len(metadata_set):
+                association_cases[source] = identities
             skipped += 1
             values = ", ".join(
                 display_title_year(title, year)
@@ -4616,12 +4668,16 @@ def run_maintenance(args, report_handle=None) -> int:
             print("[FATAL] collection_prefix must be a string.", file=sys.stderr)
             return 2
         preserved_collections = []
+        association_cases = {}
+        validated_associations = []
         plans, root_file_plans, build_review, unsafe_names, build_skipped = build_plans(
             conn,
             libraries,
             path_maps,
             collection_prefix=collection_prefix,
             preserved=preserved_collections,
+            association_cases=association_cases,
+            validated_associations=validated_associations,
         )
     except sqlite3.Error as exc:
         print(f"[FATAL] Plex database query failed: {exc}", file=sys.stderr)
@@ -4834,6 +4890,7 @@ def run_maintenance(args, report_handle=None) -> int:
     summary(f"Unsafe names        : {len(unsafe_names)}")
     summary(f"Suspicious matches  : {len(suspicious)}")
     summary(f"Collections preserved: {len(preserved_collections)}")
+    summary(f"Associations validated: {len(validated_associations)}")
     summary(f"Needs review        : {len(review)}")
     review_counts = defaultdict(int)
     for line in review:

@@ -23,3 +23,10 @@ class ReviewTests(unittest.TestCase):
     def test_edition_position(self):
         self.assertEqual(lm.rename_category("Example {edition-Extended} (2000)", "Example (2000) {edition-Extended}", "Example", 2000), "edition_format")
         self.assertIsNone(lm.positioned_edition_marker("Example {edition-A} {edition-B}"))
+
+    def test_association_members(self):
+        data = {"schema_version": 1, "primary_title": {"title": "Main", "year": 2000},
+                "associated_titles": [{"title": "Short", "year": 2001}]}
+        self.assertEqual(lm.association_members(data), {("Main", 2000), ("Short", 2001)})
+        with self.assertRaises(ValueError):
+            lm.association_members(dict(data, schema_version=2))

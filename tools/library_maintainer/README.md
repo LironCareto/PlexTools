@@ -393,3 +393,5 @@ Review summaries break down blocked cases by reason without changing write eligi
 Physical collection folders (not Plex collections) are preserved by M1/M3. Set `tools.library_maintainer.collection_prefix` in config to change the default `_`; an empty string disables recognition. Other tools are unaffected.
 
 Well-formed non-trailing edition markers are preserved in proposed canonical names. Pure repositioning is classified as `edition_format`; it remains preview-only pending review. Malformed or repeated markers are blocked.
+
+Local `plextools.json` schema version 1 declares `primary_title` (title/year) and `associated_titles` (array of title/year objects, optionally relationship/type). Exact indexed membership is required; mismatches and invalid metadata protect the folder and generate a review. Titles and years are the initial identity keys; external IDs are not yet queried. No Plex metadata is modified.
