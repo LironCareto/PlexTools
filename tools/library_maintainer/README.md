@@ -399,3 +399,5 @@ Local `plextools.json` schema version 1 declares `primary_title` (title/year) an
 Use `--review-preview reviews.tsv` to export association candidates. A unique canonical folder-name match suggests the primary title. Ambiguous primary titles are left blank for manual resolution. Empty exports are skipped; TSV names are timestamped and exclusive.
 
 Mark `ASSOCIATE` on every associated member of a folder and fill the primary title/year when no unique suggestion exists. Leave unresolved folders blank. `--apply-review FILE` validates the complete approval against current indexed membership; add `--write` to create the JSON with an audit log. Existing declarations are never overwritten in this initial implementation; mismatches require manual correction. No media moves are performed.
+
+Implicit edition candidates are now preserved in proposed folder names using `{edition-...}`. `edition_detected` remains preview-only, and inferred editions cannot be merged through M3. Residue matching handles Unicode accents, superscript digits and additional technical tokens. Unknown or ambiguous residues remain diagnostic; no automatic edition approval is performed.

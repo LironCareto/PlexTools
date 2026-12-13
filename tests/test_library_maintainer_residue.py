@@ -18,6 +18,9 @@ class ResidueTests(unittest.TestCase):
             ("Alien (1979) mystery", "Alien", 1979, "UNKNOWN", ""),
             ("Alien (1979) {edition-Uncut} {edition-Extended}", "Alien", 1979, "UNKNOWN", ""),
             ("Different title (1979)", "Alien", 1979, "UNMATCHED", ""),
+            ("Alien³ (1992)", "Alien 3", 1992, "CLEAN", ""),
+            ("Dali (2000) [720p_25fps_H264-128kbit_AAC]", "Dalí", 2000, "TECHNICAL", ""),
+            ("Example (2000) Remastered", "Example", 2000, "EDITION", "Remastered"),
         ]:
             with self.subTest(name=name):
                 actual, _, candidate, _ = lm.analyze_title_residue(name, title, year)

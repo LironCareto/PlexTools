@@ -550,7 +550,7 @@ def analyze_title_residue(name: str, title: str, year: int | None):
         return list(re.finditer(r"[^\W_]+(?:['’][^\W_]+)*", value, re.UNICODE))
 
     def key(value):
-        return unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
+        return "".join(c for c in unicodedata.normalize("NFKD", value).casefold().replace("’", "'") if not unicodedata.combining(c))
 
     markers = list(re.finditer(r"\{edition-([^{}]+)\}", name, re.I))
     if len(markers) > 1 or name.casefold().count("{edition") != len(markers):
@@ -558,8 +558,8 @@ def analyze_title_residue(name: str, title: str, year: int | None):
     explicit = markers[0].group(1).strip() if markers else ""
     if markers and not explicit:
         return "UNKNOWN", name, "", "empty edition marker"
-    clean = re.sub(r"\{edition-[^{}]+\}", " ", name, flags=re.I)
-    title_tokens = [key(m.group()) for m in tokens(title)]
+    clean = unicodedata.normalize("NFKC", re.sub(r"([¹²³⁰⁴⁵⁶⁷⁸⁹]+)", r" \1", re.sub(r"\{edition-[^{}]+\}", " ", name, flags=re.I)))
+    title_tokens = [key(m.group()) for m in tokens(unicodedata.normalize("NFKC", re.sub(r"([¹²³⁰⁴⁵⁶⁷⁸⁹]+)", r" \1", title)))]
     name_tokens = tokens(clean)
     keys = [key(m.group()) for m in name_tokens]
     if not title_tokens:
@@ -577,13 +577,14 @@ def analyze_title_residue(name: str, title: str, year: int | None):
         residue = re.sub(r"(?<!\w)" + re.escape(str(year)) + r"(?!\w)", " ", residue, count=1)
     residue = residue.strip(" ._-,:;[](){}?!¿")
     technical = (
-        r"(?<!\w)(?:[248]k|[0-9]{3,4}[pi]|[hx][ ._-]?26[45]|hevc|avc|av1|"
+        r"(?<!\w)(?:[248]k|m?[0-9]{3,4}[pi]|[hx][ ._-]?26[45]|hevc|avc|av1|"
         r"mpeg[ ._-]?[24]|blu[ ._-]?ray|b[dr]rip|bdrip|web[ ._-]?(?:rip|dl)|"
         r"dvd[ ._-]?rip|hdtv|remux|hdr10\+?|hdr|dolby[ ._-]?vision|"
         r"8bit|10bit|12bit|aac|ac3|eac3|ddp|dts(?:[ ._-]?hd)?|truehd|"
-        r"[257]\.[01]|yts(?:\.[a-z]{2,3})?|rarbg)(?!\w)"
+        r"[257]\.[01]|(?:ddp?|eac3)[257]\.[01]|\d{2,3}fps|\d+\s?(?:kbit|mb)|"
+        r"web[ ._-]?dlrip|hdrip|repack|yts(?:\.[a-z]{2,3})?|rarbg)(?!\w)"
     )
-    remaining = re.sub(technical, " ", residue, flags=re.I)
+    remaining = re.sub(technical, " ", residue.replace("_", " "), flags=re.I)
     remaining = re.sub(r"[\[\](){}_.]+", " ", remaining)
     remaining = re.sub(r"\s+", " ", remaining).strip(" -,:;")
     if explicit:
@@ -592,7 +593,7 @@ def analyze_title_residue(name: str, title: str, year: int | None):
         return "EDITION", residue, explicit, "explicit Plex edition marker"
     if not remaining:
         return ("TECHNICAL" if residue else "CLEAN"), residue, "", "no unexplained text"
-    if re.fullmatch(r"[\w'’ -]+(?:\s+(?:cut|edition|version))", remaining, re.I) or re.fullmatch(r"unrated|uncut|redux|workprint", remaining, re.I):
+    if re.fullmatch(r"[\w'’ -]+(?:\s+(?:cut|edition|version))", remaining, re.I) or re.fullmatch(r"unrated|uncut|redux|workprint|remaster(?:ed)?|restored|uncut remastered", remaining, re.I):
         return "EDITION", residue, remaining, "possible edition; review before applying"
     return "UNKNOWN", residue, "", "unexplained text: " + remaining
 
@@ -901,6 +902,10 @@ def build_plans(
             )
             continue
 
+        if edition_marker is None:
+            status, _, candidate, _ = analyze_title_residue(source.name, title, year)
+            if status == "EDITION" and candidate:
+                edition_marker = "{edition-" + candidate + "}"
         target_name = canonical_folder_name(title, year, edition_marker)
         unsafe_reason = unsafe_component_reason(target_name)
         if unsafe_reason is not None:
@@ -2003,6 +2008,8 @@ def build_collision_execution_plan(
 ):
     """Build a complete, read-only preflight plan for one selected collision."""
     target, group = selected_collision(plans, selector)
+    if any(not positioned_edition_marker(plan.source.name) and positioned_edition_marker(plan.target.name) for plan in group):
+        raise ValueError("inferred edition requires separate review before collision merge")
 
     year_conflicts = []
     for plan in group:
@@ -4207,6 +4214,8 @@ def rename_category(source, target, title, year):
         if without == new:
             return "edition_format"
         return "mixed"
+    if not positioned and new_marker and analyze_title_residue(source, title, year)[2] and new_marker == "{edition-" + analyze_title_residue(source, title, year)[2] + "}":
+        return "edition_detected"
     if old_marker != new_marker or "{edition" in old.casefold() or "{edition" in new.casefold():
         return "edition_format" if old_marker and new_marker else "unknown"
 
