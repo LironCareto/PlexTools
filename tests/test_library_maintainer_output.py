@@ -12,7 +12,7 @@ import plex_library_maintainer as lm
 
 
 class MaintenanceOutputTests(unittest.TestCase):
-    def run_preview(self, *flags):
+    def run_preview(self, *flags, collisions=(), analyses=(), merge_plans=()):
         plan = lm.FolderPlan(Path("old"), Path("new"), "Example", 2000, 1, "Movies")
         library = lm.Library(1, "Movies", 1)
         output = io.StringIO()
@@ -23,7 +23,9 @@ class MaintenanceOutputTests(unittest.TestCase):
              patch.object(lm, "list_libraries", return_value=[library]), \
              patch.object(lm, "resolve_libraries", return_value=([library], [])), \
              patch.object(lm, "build_plans", return_value=([plan], [], [], [], 0)), \
-             patch.object(lm, "validate_plans", return_value=([plan], [], [], 0)), \
+             patch.object(lm, "validate_plans", return_value=([plan], [], list(collisions), 0)), \
+             patch.object(lm, "analyze_collision_plans", return_value=list(analyses)), \
+             patch.object(lm, "plan_collision_merges", return_value=(list(merge_plans), 0, 0)), \
              patch.object(lm, "split_suspicious_plans", side_effect=lambda plans, mode: (plans, [])), \
              contextlib.redirect_stdout(output):
             self.assertEqual(lm.main(), 0)
@@ -49,3 +51,22 @@ class MaintenanceOutputTests(unittest.TestCase):
                 self.assertEqual(lm.main(), 2)
             self.assertIn("[FATAL] Could not create report", stderr.getvalue())
             self.assertEqual(path.read_bytes(), before)
+
+    def test_report_with_collision_and_m3_diagnostics(self):
+        for flags, kwargs, expected in [
+            ([], {"collisions": ["collision detail"]}, "collision detail"),
+            (["--analyze-collisions"], {"analyses": ["analysis detail"]}, "analysis detail"),
+            (["--plan-collisions"], {"merge_plans": ["merge plan detail"]}, "merge plan detail"),
+        ]:
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "report.log"
+                output = self.run_preview(*flags, "--log-file", str(path), **kwargs)
+                contents = path.read_text(encoding="utf-8")
+                self.assertIn(expected, contents)
+                self.assertIn("Summary", contents)
+                self.assertIn("Detailed report:", output)
+
+    def test_collision_without_report(self):
+        output = self.run_preview(collisions=["collision detail"])
+        self.assertNotIn("collision detail", output)
+        self.assertIn("Summary", output)

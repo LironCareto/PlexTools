@@ -3949,17 +3949,17 @@ def main() -> int:
         return run_maintenance(args, report)
 
 
-def run_maintenance(args, report=None) -> int:
+def run_maintenance(args, report_handle=None) -> int:
     def detail(*values, **kwargs):
         if args.verbose or args.analyze_collisions or args.plan_collisions:
             print(*values, **kwargs)
-        if report is not None:
-            print(*values, file=report, **kwargs)
+        if report_handle is not None:
+            print(*values, file=report_handle, **kwargs)
 
     def summary(*values, **kwargs):
         print(*values, **kwargs)
-        if report is not None:
-            print(*values, file=report, **kwargs)
+        if report_handle is not None:
+            print(*values, file=report_handle, **kwargs)
 
 
     if args.log_file is not None and (args.report or args.list_libraries or
@@ -4294,8 +4294,8 @@ def run_maintenance(args, report=None) -> int:
                         f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}",
                         file=sys.stderr,
                     )
-                    if report is not None:
-                        print(f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}", file=report)
+                    if report_handle is not None:
+                        print(f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}", file=report_handle)
 
             runtime_reserved: set[Path] = set()
             for plan in root_actionable:
@@ -4334,8 +4334,8 @@ def run_maintenance(args, report=None) -> int:
                         f"[ERROR] Could not move {plan.source}: {exc}",
                         file=sys.stderr,
                     )
-                    if report is not None:
-                        print(f"[ERROR] Could not move {plan.source}: {exc}", file=report)
+                    if report_handle is not None:
+                        print(f"[ERROR] Could not move {plan.source}: {exc}", file=report_handle)
         finally:
             rename_log_handle.close()
 
@@ -4362,7 +4362,7 @@ def run_maintenance(args, report=None) -> int:
     if not args.write:
         summary("\nDRY RUN ONLY. Nothing was changed. Add --write to apply folder renames and root-file moves.")
 
-    if report is not None:
+    if report_handle is not None:
         print(f"Detailed report: {args.log_file}")
     return 1 if errors else 0
 
