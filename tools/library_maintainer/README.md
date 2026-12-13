@@ -200,7 +200,7 @@ Before building that folder name, M1 and M2 apply only these explicit convention
 ```
 
 For example, `Example: Subtitle (2016)` becomes
-`Example. Subtitle (2016)`. Surplus spaces are collapsed and leading/trailing whitespace is trimmed. M1 does not invent substitutions for other
+`Example. Subtitle (2016)`. Colon separators adjacent to periods are normalized to a single period, spaces before periods are removed, and surplus spaces and leading/trailing whitespace are trimmed. Existing ellipses not adjacent to a colon are preserved. M1 does not invent substitutions for other
 problematic characters.
 
 Existing trailing edition markers are part of the folder identity and are kept

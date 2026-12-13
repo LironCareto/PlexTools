@@ -168,7 +168,11 @@ def apply_path_maps(path: str, mappings: list[tuple[str, str]]) -> Path:
 
 def canonical_title_component(title: str) -> str:
     """Apply only the explicit title substitutions approved for M1."""
-    return re.sub(r" {2,}", " ", title.replace(":", ".").replace("?", "").replace("¿", "")).strip()
+    title = title.replace("?", "").replace("¿", "")
+    # Treat a colon and any immediately adjacent periods as one separator.
+    title = re.sub(r"[. ]*:(?:[. ]*[.:])*", ".", title)
+    title = re.sub(r" +(?=\.)", "", title)
+    return re.sub(r" {2,}", " ", title).strip()
 
 
 def unsafe_component_reason(value: str):
