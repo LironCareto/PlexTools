@@ -362,9 +362,16 @@ Open the TSV in a spreadsheet or text editor. Current and proposed names appear 
 
 ## Category-based maintenance
 
-Normal M1/M2 runs show a category breakdown of actionable proposals. Use repeatable `--category` flags or comma-separated names to filter both the dry-run and TSV export. `cosmetic` selects punctuation, capitalization, whitespace and cosmetic_mixed. Other categories are diagnostic and provisional until edition-aware maintenance is integrated. Normal M1/M2 writes require an explicit category selection and currently accept only cosmetic categories. M3 execution is unchanged. The write command recomputes proposals; it is not yet a saved-plan executor. Example:
+Normal M1/M2 runs show a category breakdown of actionable proposals. Use repeatable `--category` flags or comma-separated names to filter both the dry-run and TSV export. `cosmetic` selects punctuation, capitalization, whitespace and cosmetic_mixed. Technical tags are also enabled for writes after review. Other categories are diagnostic and provisional until edition-aware maintenance is integrated. Normal M1/M2 writes require an explicit category selection and currently accept only cosmetic categories and technical_tags. M3 execution is unchanged. The write command recomputes proposals; it is not yet a saved-plan executor. Example:
 
 ```bash
 python3 plex_library_maintainer.py --category cosmetic --rename-preview cosmetic.tsv
 python3 plex_library_maintainer.py --category cosmetic --write
 ```
+
+After reviewing the technical tag preview, apply only that category with:
+
+```bash
+python3 plex_library_maintainer.py --category technical_tags --write
+```
+The selection is recomputed at execution time; review a fresh preview if the library changes. All existing collision and suspicious-match checks remain active.

@@ -106,3 +106,13 @@ class MaintenanceOutputTests(unittest.TestCase):
                       ["--write", "--category", "root_file_move"]):
             with self.subTest(flags=flags), patch.object(sys, "argv", ["maintainer", *flags]), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(lm.main(), 2)
+
+    def test_technical_tags_write_is_enabled_but_other_categories_remain_blocked(self):
+        self.assertIn("technical_tags", lm.WRITE_CATEGORIES)
+        self.assertNotIn("technical_tags", lm.COSMETIC_CATEGORIES)
+        self.assertEqual(lm.WRITE_CATEGORIES, lm.COSMETIC_CATEGORIES | {"technical_tags"})
+        for flags in (["--write", "--category", "technical_tags"],
+                      ["--write", "--category", "technical_tags,cosmetic"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["maintainer", *flags]), patch.object(lm, "load_config", side_effect=RuntimeError("config reached")):
+                with self.assertRaisesRegex(RuntimeError, "config reached"):
+                    lm.main()

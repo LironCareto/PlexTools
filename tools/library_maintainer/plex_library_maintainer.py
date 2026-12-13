@@ -3869,6 +3869,7 @@ RENAME_CATEGORIES = (
     "year_change", "title_change", "root_file_move", "mixed", "unknown",
 )
 COSMETIC_CATEGORIES = frozenset(RENAME_CATEGORIES[:4])
+WRITE_CATEGORIES = COSMETIC_CATEGORIES | {"technical_tags"}
 
 
 def rename_category(source, target, title, year):
@@ -4198,8 +4199,8 @@ def run_maintenance(args, report_handle=None) -> int:
     if args.write and normal_mode and not selected_categories:
         print("[FATAL] M1/M2 --write requires explicit --category selection.", file=sys.stderr)
         return 2
-    if args.write and normal_mode and not selected_categories <= COSMETIC_CATEGORIES:
-        print("[FATAL] Only cosmetic category writes are enabled until edition-aware safety checks are integrated.", file=sys.stderr)
+    if args.write and normal_mode and not selected_categories <= WRITE_CATEGORIES:
+        print("[FATAL] Only cosmetic and technical_tags writes are enabled until edition-aware safety checks are integrated.", file=sys.stderr)
         return 2
 
     if args.rename_preview is not None and (args.write or args.report or args.list_libraries or
@@ -4561,6 +4562,13 @@ def run_maintenance(args, report_handle=None) -> int:
                 reverse=True,
             ):
                 try:
+                    if not plan.source.is_dir() or plan.source.is_symlink():
+                        raise OSError("source is no longer a safe directory")
+                    if plan.target.exists() or plan.target.is_symlink():
+                        # Case-only renames may refer to the same directory.
+                        if (plan.source.name.casefold() != plan.target.name.casefold()
+                                or not plan.source.samefile(plan.target)):
+                            raise OSError("target already exists")
                     os.rename(plan.source, plan.target)
                     renamed += 1
                     write_rename_log(rename_log_handle, rename_run_id, "RENAMED", plan)
@@ -4638,7 +4646,7 @@ def run_maintenance(args, report_handle=None) -> int:
         summary(f"Rename audit log    : {rename_log_path}")
 
     if not args.write:
-        summary("\nDRY RUN ONLY. Nothing was changed. M1/M2 writes require explicit --category selection; only cosmetic writes are currently enabled.")
+        summary("\nDRY RUN ONLY. Nothing was changed. M1/M2 writes require explicit --category selection; only cosmetic and technical_tags writes are currently enabled.")
 
     if report_handle is not None:
         print(f"Detailed report: {args.log_file}")
