@@ -92,6 +92,7 @@ class RootFilePlan:
     library_id: int
     library_name: str
     companions: tuple[Path, ...] = ()
+    companion_targets: tuple[Path, ...] = ()
 
     @property
     def comparison_name(self) -> str:
@@ -1186,66 +1187,87 @@ def root_move_companions(plan, entries):
     return tuple(sorted(companions, key=lambda path: path.name.casefold()))
 
 
-def preflight_root_move(plan, entries=None):
-    """Return exact companion set; refuse existing destinations and implicit editions."""
+def preflight_root_move(plan, entries=None, reserved=None):
+    """Allocate a collision-free video and companion group in the canonical folder."""
     if not plan.source.is_file() or plan.source.is_symlink():
         raise OSError("source is no longer a safe regular file")
-    if plan.target.name != plan.source.name:
-        raise OSError("destination would change the video filename")
     target_dir = plan.target.parent
-    if target_dir.is_symlink() or target_dir.exists():
-        raise OSError("destination folder already exists or is a symlink")
+    if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+        raise OSError("destination is not a safe directory")
     if entries is None:
         entries = list(plan.source.parent.iterdir())
-    # A generic Subs directory at a multi-film root has no reliable owner.
     if any(entry.is_dir() and entry.name.casefold() in SUBTITLE_DIRECTORY_NAMES
            for entry in entries):
         raise OSError("unassigned root subtitle directory requires review")
     status, _, edition, _ = analyze_title_residue(plan.source.stem, plan.title, plan.year)
     marker = trailing_edition_marker(plan.source.stem)
-    if (edition and not marker) or (marker and not plan.target.parent.name.endswith(marker)):
+    if (edition and not marker) or (marker and not target_dir.name.endswith(marker)):
         raise OSError("edition requires review before moving")
     companions = root_move_companions(plan, entries)
-    names = [entry.name.casefold() for entry in (plan.source,) + companions]
-    if len(names) != len(set(names)):
-        raise OSError("case-insensitive destination filename collision")
-    return replace(plan, companions=companions)
+    occupied = set(reserved or ())
+    if target_dir.exists():
+        occupied.update(entry.name.casefold() for entry in target_dir.iterdir())
+    index = 0
+    while True:
+        stem = plan.source.stem if index == 0 else f"{plan.source.stem} ({index})"
+        video_target = target_dir / (stem + plan.source.suffix)
+        companion_targets = tuple(
+            target_dir / (stem + associated_file_tail(entry, plan.source))
+            for entry in companions
+        )
+        names = [entry.name.casefold() for entry in (video_target,) + companion_targets]
+        if len(names) != len(set(names)):
+            raise OSError("case-insensitive destination filename collision within group")
+        if not occupied.intersection(names):
+            return replace(plan, target=video_target, companions=companions,
+                           companion_targets=companion_targets)
+        index += 1
 
 
 def prepare_root_moves(plans, folder_plans):
-    """Preflight all groups before filtering; block conflicting destination folders."""
-    counts = defaultdict(int)
-    for plan in plans:
-        counts[str(plan.target.parent).casefold()] += 1
-    reserved = {str(plan.target).casefold() for plan in folder_plans}
+    """Allow shared canonical directories; reserve exact filenames, not folders."""
     entries_by_root = {}
+    reserved_by_dir = defaultdict(set)
     ready, review = [], []
-    for plan in plans:
+    for plan in sorted(plans, key=lambda item: (str(item.source).casefold(), str(item.source))):
         try:
-            key = str(plan.target.parent).casefold()
-            if counts[key] != 1 or key in reserved:
-                raise OSError("destination conflicts with another planned operation")
             root = plan.source.parent
             if root not in entries_by_root:
                 entries_by_root[root] = list(root.iterdir())
-            ready.append(preflight_root_move(plan, entries_by_root[root]))
+            key = str(plan.target.parent).casefold()
+            prepared = preflight_root_move(plan, entries_by_root[root], reserved_by_dir[key])
+            reserved_by_dir[key].update(
+                entry.name.casefold() for entry in (prepared.target,) + prepared.companion_targets
+            )
+            ready.append(prepared)
         except OSError as exc:
             review.append(f"[REVIEW] {plan.source}: M2 blocked: {exc}")
     return ready, review
 
 
 def execute_root_move(plan, log_handle, run_id):
-    """Move one group into a new directory, recording every actual file move."""
+    """Move the exact planned group; never overwrite existing files."""
+    target_dir = plan.target.parent
+    # Recheck association and directory safety, without reallocating reviewed names.
     fresh = preflight_root_move(plan)
     if fresh.companions != plan.companions:
         raise OSError("associated files changed after preflight")
-    target_dir = plan.target.parent
-    target_dir.mkdir()
+    if len(plan.companions) != len(plan.companion_targets):
+        raise OSError("incomplete companion targets")
+    operations = tuple(zip(plan.companions, plan.companion_targets)) + ((plan.source, plan.target),)
+    created = False
+    if not target_dir.exists():
+        target_dir.mkdir()
+        created = True
+    if target_dir.is_symlink() or not target_dir.is_dir():
+        raise OSError("destination is not a safe directory")
     completed = []
     try:
-        # Video last: a failed sidecar move must not strand the video in its new folder.
-        for source in plan.companions + (plan.source,):
-            target = target_dir / source.name
+        occupied = {entry.name.casefold() for entry in target_dir.iterdir()}
+        if any(target.parent != target_dir or target.name.casefold() in occupied
+               for _, target in operations):
+            raise OSError("planned destination is no longer available")
+        for source, target in operations:
             operation = replace(plan, source=source, target=target)
             if source.is_symlink() or not source.is_file() or target.exists() or target.is_symlink():
                 raise OSError(f"unsafe file move: {source.name}")
@@ -1254,7 +1276,6 @@ def execute_root_move(plan, log_handle, run_id):
             completed.append(operation)
             write_rename_log(log_handle, run_id, "MOVED", operation)
     except OSError:
-        # Best-effort rollback; retain explicit audit records for partial failure.
         for operation in reversed(completed):
             try:
                 if operation.source.exists() or operation.source.is_symlink():
@@ -1263,10 +1284,11 @@ def execute_root_move(plan, log_handle, run_id):
                 write_rename_log(log_handle, run_id, "ROLLED_BACK", operation)
             except OSError as exc:
                 write_rename_log(log_handle, run_id, "ROLLBACK_ERROR", operation, error=exc)
-        try:
-            target_dir.rmdir()
-        except OSError:
-            pass
+        if created:
+            try:
+                target_dir.rmdir()
+            except OSError:
+                pass
         raise
 
 
@@ -4590,8 +4612,14 @@ def run_maintenance(args, report_handle=None) -> int:
     suspicious = suspicious + root_suspicious
     review = build_review + validation_review
     if normal_mode:
+        root_candidates = len(root_actionable)
         root_actionable, root_review = prepare_root_moves(root_actionable, plans)
         review.extend(root_review)
+        summary(f"Root move candidates : {root_candidates}")
+        summary(f"Root moves blocked   : {len(root_review)}")
+        summary(f"Root moves ready     : {len(root_actionable)}")
+        for reason in root_review:
+            summary(reason)
 
     if normal_mode:
         groups = categorize_maintenance(actionable, root_actionable)

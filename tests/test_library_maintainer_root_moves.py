@@ -30,15 +30,15 @@ class RootMoveTests(unittest.TestCase):
             self.assertEqual(sum(r["status"] == "MOVED" for r in rows), 4)
 
     def test_blockers(self):
-        for extra in ("Example (2000).eng.mkv", "Example (2000).extra.txt", "Subs", "destination"):
+        for extra in ("Example (2000).eng.mkv", "Example (2000).extra.txt", "Subs", "destination_file"):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 video = root / "Example (2000).mkv"
                 video.touch()
                 (root / "Example (2000).eng.srt").touch()
                 plan = lm.RootFilePlan(video, root / "Example (2000)" / video.name, "Example", 2000, 1, "Movies")
-                if extra == "destination":
-                    plan.target.parent.mkdir()
+                if extra == "destination_file":
+                    plan.target.parent.touch()
                 elif extra == "Subs":
                     (root / extra).mkdir()
                 else:
@@ -69,3 +69,31 @@ class RootMoveTests(unittest.TestCase):
             self.assertTrue(subtitle.exists())
             self.assertFalse(plan.target.parent.exists())
             self.assertIn("ROLLED_BACK", log.getvalue())
+
+    def test_shared_folder_and_numbered_companions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / "Example (2000)"
+            dest.mkdir()
+            existing = dest / "Example.mkv"
+            existing.write_text("existing", encoding="utf-8")
+            first = root / "Example.mkv"
+            second = root / "Example-alt.mkv"
+            subtitle = root / "Example.eng.srt"
+            for path in (first, second, subtitle):
+                path.touch()
+            plans = [lm.RootFilePlan(path, dest / path.name, "Example", 2000, 1, "Movies")
+                     for path in (first, second)]
+            ready, review = lm.prepare_root_moves(plans, [])
+            self.assertFalse(review)
+            self.assertEqual(len(ready), 2)
+            by_source = {plan.source: plan for plan in ready}
+            self.assertEqual(by_source[first].target.name, "Example (1).mkv")
+            self.assertEqual(by_source[first].companion_targets[0].name, "Example (1).eng.srt")
+            self.assertEqual(by_source[second].target.name, second.name)
+            log = io.StringIO()
+            for plan in ready:
+                lm.execute_root_move(plan, log, "test")
+            self.assertEqual(existing.read_text(encoding="utf-8"), "existing")
+            self.assertEqual({p.name for p in dest.iterdir()},
+                             {"Example.mkv", "Example (1).mkv", "Example (1).eng.srt", "Example-alt.mkv"})
