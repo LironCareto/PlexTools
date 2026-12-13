@@ -5,6 +5,7 @@ import io
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -75,16 +76,32 @@ class MaintenanceOutputTests(unittest.TestCase):
     def test_rename_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "preview.tsv"
-            self.run_preview("--rename-preview", str(path))
-            with path.open(encoding="utf-8-sig", newline="") as handle:
+            path.write_text("existing report", encoding="utf-8")
+            output = self.run_preview("--rename-preview", str(path))
+            reports = list(Path(tmp).glob("preview-*.tsv"))
+            self.assertEqual(len(reports), 1)
+            self.assertIn(f"Rename preview: {reports[0]}", output)
+            with reports[0].open(encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.DictReader(handle, delimiter="\t"))
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["Current name"], "old")
             self.assertEqual(rows[0]["Proposed name"], "new")
-            before = path.read_bytes()
-            with self.assertRaises(FileExistsError):
-                lm.export_rename_preview(path, [], [])
-            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(path.read_text(encoding="utf-8"), "existing report")
+
+    def test_preview_timestamp_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "preview.tsv"
+            plan = lm.FolderPlan(Path("old"), Path("new"), "Example", 2000, 1, "Movies")
+            fixed = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+            with patch.object(lm, "datetime") as clock:
+                clock.now.return_value = fixed
+                first = lm.export_rename_preview(path, [plan], [])
+                original = first.read_bytes()
+                second = lm.export_rename_preview(path, [plan], [])
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.read_bytes(), original)
+            self.assertEqual(second.read_bytes(), original)
+            self.assertFalse(path.exists())
 
     def test_rename_preview_rejects_write(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,8 +115,15 @@ class MaintenanceOutputTests(unittest.TestCase):
             path = Path(tmp) / "preview.tsv"
             output = self.run_preview("--category", "cosmetic", "--rename-preview", str(path))
             self.assertIn("Selected proposals: 0", output)
-            with path.open(encoding="utf-8-sig", newline="") as handle:
-                self.assertEqual(list(csv.DictReader(handle, delimiter="\t")), [])
+            self.assertIn("no TSV created", output)
+            self.assertIn("Summary", output)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            path.write_text("existing report", encoding="utf-8")
+            output = self.run_preview("--category", "cosmetic", "--rename-preview", str(path))
+            self.assertIn("no TSV created", output)
+            self.assertIn("Summary", output)
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+            self.assertEqual(path.read_text(encoding="utf-8"), "existing report")
 
     def test_write_requires_explicit_safe_categories(self):
         for flags in (["--write"], ["--write", "--category", "unknown"],

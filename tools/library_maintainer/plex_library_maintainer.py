@@ -3950,8 +3950,22 @@ def categorize_maintenance(folder_plans, root_plans):
 
 
 def export_rename_preview(path, folder_plans, root_plans):
-    """Export actionable proposals only; never overwrite an existing report."""
-    with path.open("x", encoding="utf-8-sig", newline="") as handle:
+    """Return the timestamped preview path, or None when nothing is selected."""
+    if not folder_plans and not root_plans:
+        return None
+
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    index = 0
+    while True:
+        run_id = timestamp if index == 0 else f"{timestamp}-{index}"
+        output_path = path.with_name(f"{path.stem}-{run_id}{path.suffix or '.tsv'}")
+        try:
+            handle = output_path.open("x", encoding="utf-8-sig", newline="")
+            break
+        except FileExistsError:
+            index += 1
+
+    with handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(["Operation", "Category", "Library", "Current name", "Proposed name",
                          "Current path", "Proposed path"])
@@ -3960,6 +3974,7 @@ def export_rename_preview(path, folder_plans, root_plans):
                 proposed_name = plan.target.name if operation == "RENAME" else str(Path(plan.target.parent.name) / plan.target.name)
                 writer.writerow([operation, "root_file_move" if operation == "MOVE" else rename_category(plan.source.name, plan.target.name, plan.title, plan.year), plan.library_name, plan.source.name,
                                  proposed_name, str(plan.source), str(plan.target)])
+    return output_path
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4487,11 +4502,14 @@ def run_maintenance(args, report_handle=None) -> int:
 
     if args.rename_preview is not None:
         try:
-            export_rename_preview(args.rename_preview, actionable, root_actionable)
+            preview_path = export_rename_preview(args.rename_preview, actionable, root_actionable)
         except (OSError, UnicodeError, csv.Error) as exc:
             print(f"[FATAL] Could not export rename preview: {exc}", file=sys.stderr)
             return 2
-        summary(f"Rename preview: {args.rename_preview}")
+        if preview_path is None:
+            summary("Rename preview: no selected proposals; no TSV created.")
+        else:
+            summary(f"Rename preview: {preview_path}")
 
     detail("PlexLibraryMaintainer")
     detail("====================")
