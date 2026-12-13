@@ -168,13 +168,13 @@ def apply_path_maps(path: str, mappings: list[tuple[str, str]]) -> Path:
 
 def canonical_title_component(title: str) -> str:
     """Apply only the explicit title substitutions approved for M1."""
-    return title.replace(":", ";").replace("?", "¿")
+    return re.sub(r" {2,}", " ", title.replace(":", ".").replace("?", "").replace("¿", "")).strip()
 
 
 def unsafe_component_reason(value: str):
     """Return a reason if a target folder component is unsafe for M1.
 
-    M1 deliberately refuses to invent replacements beyond the two explicit
+    M1 deliberately refuses to invent replacements beyond the explicit
     conventions above. The remaining checks are conservative for DSM/SMB use.
     """
     if not value:
