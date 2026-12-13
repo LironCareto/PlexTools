@@ -630,6 +630,29 @@ def print_residue_report(conn, libraries, path_maps, detail, summary):
     return 0
 
 
+def review_reason(message):
+    """Classify existing diagnostic messages without changing their safety rules."""
+    rules = (
+        ("multiple Plex identities", "multiple_identities"),
+        ("malformed or non-trailing edition marker", "edition_marker"),
+        ("missing title", "missing_title"),
+        ("not under any configured", "outside_library"),
+        ("does not exist", "missing_source"),
+        ("symlink", "unsafe_path"),
+        ("ambiguous associated", "ambiguous_association"),
+        ("unrecognized associated", "unknown_association"),
+        ("subtitle directory", "ambiguous_association"),
+        ("collision", "destination_conflict"),
+        ("destination", "destination_conflict"),
+        ("target movie folder", "destination_conflict"),
+        ("edition requires review", "edition_candidate"),
+        ("not a directory", "unsafe_path"),
+        ("not a file", "unsafe_path"),
+        ("not a safe", "unsafe_path"),
+    )
+    return next((reason for fragment, reason in rules if fragment in message), "other")
+
+
 def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
@@ -4778,6 +4801,11 @@ def run_maintenance(args, report_handle=None) -> int:
     summary(f"Unsafe names        : {len(unsafe_names)}")
     summary(f"Suspicious matches  : {len(suspicious)}")
     summary(f"Needs review        : {len(review)}")
+    review_counts = defaultdict(int)
+    for line in review:
+        review_counts[review_reason(line)] += 1
+    for reason, count in sorted(review_counts.items()):
+        summary(f"  {reason:24}: {count}")
     summary(f"Collision groups    : {len(collision_reports)}")
     summary(f"M3 analyses         : {len(m3_analysis_reports)}")
     summary(f"M3 planned moves    : {m3_planned_moves}")

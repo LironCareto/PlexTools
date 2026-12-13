@@ -1,0 +1,21 @@
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("maintainer_reviews", Path(__file__).resolve().parents[1] / "tools/library_maintainer/plex_library_maintainer.py")
+lm = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = lm
+spec.loader.exec_module(lm)
+
+
+class ReviewTests(unittest.TestCase):
+    def test_review_categories(self):
+        for message, expected in [
+            ("[REVIEW] example: multiple Plex identities share this folder: A, B", "multiple_identities"),
+            ("[REVIEW] example: missing title", "missing_title"),
+            ("[REVIEW] example: M2 blocked: ambiguous associated file: a.srt", "ambiguous_association"),
+            ("[REVIEW] source folder does not exist: example", "missing_source"),
+        ]:
+            with self.subTest(message=message):
+                self.assertEqual(lm.review_reason(message), expected)
