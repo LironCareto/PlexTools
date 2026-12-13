@@ -10,3 +10,23 @@ config.json
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Private runtime artifacts: never commit library inventories or local decisions.
+logs/
+reports/
+*.tsv
+*.csv
+*.jsonl
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+plextools.json
+.env.*
+!.env.example
+maintenance-*.txt
+residues-*.txt
+renames-*.txt
