@@ -22,7 +22,7 @@ import unicodedata
 from datetime import datetime
 from difflib import SequenceMatcher
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
 
@@ -91,6 +91,7 @@ class RootFilePlan:
     year: int | None
     library_id: int
     library_name: str
+    companions: tuple[Path, ...] = ()
 
     @property
     def comparison_name(self) -> str:
@@ -1161,6 +1162,112 @@ def file_matches_video(path: Path, video: Path) -> bool:
     base_folded = base.casefold()
     video_folded = video.stem.casefold()
     return base_folded == video_folded or base_folded.startswith(video_folded + ".")
+
+
+def root_move_companions(plan, entries):
+    """Reuse M3 filename matching; never guess ownership among root videos."""
+    videos = [entry for entry in entries if entry.suffix.casefold() in VIDEO_EXTENSIONS
+              and (entry.is_file() or entry.is_symlink())]
+    companions = []
+    for entry in entries:
+        if entry == plan.source or not file_matches_video(entry, plan.source):
+            continue
+        if entry.suffix.casefold() in VIDEO_EXTENSIONS:
+            continue
+        if entry.suffix.casefold() not in SUBTITLE_EXTENSIONS | GENERIC_SIDECAR_EXTENSIONS:
+            # Unknown matching files or directories may be associated; review.
+            raise OSError(f"unrecognized associated entry: {entry.name}")
+        if entry.is_symlink() or not entry.is_file():
+            raise OSError(f"unsafe associated entry: {entry.name}")
+        owners = [video for video in videos if file_matches_video(entry, video)]
+        if owners != [plan.source]:
+            raise OSError(f"ambiguous associated file: {entry.name}")
+        companions.append(entry)
+    return tuple(sorted(companions, key=lambda path: path.name.casefold()))
+
+
+def preflight_root_move(plan, entries=None):
+    """Return exact companion set; refuse existing destinations and implicit editions."""
+    if not plan.source.is_file() or plan.source.is_symlink():
+        raise OSError("source is no longer a safe regular file")
+    if plan.target.name != plan.source.name:
+        raise OSError("destination would change the video filename")
+    target_dir = plan.target.parent
+    if target_dir.is_symlink() or target_dir.exists():
+        raise OSError("destination folder already exists or is a symlink")
+    if entries is None:
+        entries = list(plan.source.parent.iterdir())
+    # A generic Subs directory at a multi-film root has no reliable owner.
+    if any(entry.is_dir() and entry.name.casefold() in SUBTITLE_DIRECTORY_NAMES
+           for entry in entries):
+        raise OSError("unassigned root subtitle directory requires review")
+    status, _, edition, _ = analyze_title_residue(plan.source.stem, plan.title, plan.year)
+    marker = trailing_edition_marker(plan.source.stem)
+    if (edition and not marker) or (marker and not plan.target.parent.name.endswith(marker)):
+        raise OSError("edition requires review before moving")
+    companions = root_move_companions(plan, entries)
+    names = [entry.name.casefold() for entry in (plan.source,) + companions]
+    if len(names) != len(set(names)):
+        raise OSError("case-insensitive destination filename collision")
+    return replace(plan, companions=companions)
+
+
+def prepare_root_moves(plans, folder_plans):
+    """Preflight all groups before filtering; block conflicting destination folders."""
+    counts = defaultdict(int)
+    for plan in plans:
+        counts[str(plan.target.parent).casefold()] += 1
+    reserved = {str(plan.target).casefold() for plan in folder_plans}
+    entries_by_root = {}
+    ready, review = [], []
+    for plan in plans:
+        try:
+            key = str(plan.target.parent).casefold()
+            if counts[key] != 1 or key in reserved:
+                raise OSError("destination conflicts with another planned operation")
+            root = plan.source.parent
+            if root not in entries_by_root:
+                entries_by_root[root] = list(root.iterdir())
+            ready.append(preflight_root_move(plan, entries_by_root[root]))
+        except OSError as exc:
+            review.append(f"[REVIEW] {plan.source}: M2 blocked: {exc}")
+    return ready, review
+
+
+def execute_root_move(plan, log_handle, run_id):
+    """Move one group into a new directory, recording every actual file move."""
+    fresh = preflight_root_move(plan)
+    if fresh.companions != plan.companions:
+        raise OSError("associated files changed after preflight")
+    target_dir = plan.target.parent
+    target_dir.mkdir()
+    completed = []
+    try:
+        # Video last: a failed sidecar move must not strand the video in its new folder.
+        for source in plan.companions + (plan.source,):
+            target = target_dir / source.name
+            operation = replace(plan, source=source, target=target)
+            if source.is_symlink() or not source.is_file() or target.exists() or target.is_symlink():
+                raise OSError(f"unsafe file move: {source.name}")
+            write_rename_log(log_handle, run_id, "MOVE_INTENT", operation)
+            os.rename(source, target)
+            completed.append(operation)
+            write_rename_log(log_handle, run_id, "MOVED", operation)
+    except OSError:
+        # Best-effort rollback; retain explicit audit records for partial failure.
+        for operation in reversed(completed):
+            try:
+                if operation.source.exists() or operation.source.is_symlink():
+                    raise OSError("rollback source already exists")
+                os.rename(operation.target, operation.source)
+                write_rename_log(log_handle, run_id, "ROLLED_BACK", operation)
+            except OSError as exc:
+                write_rename_log(log_handle, run_id, "ROLLBACK_ERROR", operation, error=exc)
+        try:
+            target_dir.rmdir()
+        except OSError:
+            pass
+        raise
 
 
 def associated_file_tail(path: Path, video: Path) -> str:
@@ -3968,12 +4075,13 @@ def export_rename_preview(path, folder_plans, root_plans):
     with handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(["Operation", "Category", "Library", "Current name", "Proposed name",
-                         "Current path", "Proposed path"])
+                         "Current path", "Proposed path", "Associated files"])
         for operation, plans in (("RENAME", folder_plans), ("MOVE", root_plans)):
             for plan in plans:
                 proposed_name = plan.target.name if operation == "RENAME" else str(Path(plan.target.parent.name) / plan.target.name)
                 writer.writerow([operation, "root_file_move" if operation == "MOVE" else rename_category(plan.source.name, plan.target.name, plan.title, plan.year), plan.library_name, plan.source.name,
-                                 proposed_name, str(plan.source), str(plan.target)])
+                                 proposed_name, str(plan.source), str(plan.target),
+                                 len(plan.companions) if operation == "MOVE" else ""])
     return output_path
 
 
@@ -4481,6 +4589,9 @@ def run_maintenance(args, report_handle=None) -> int:
     root_actionable, root_suspicious = split_suspicious_plans(root_file_plans, "M2")
     suspicious = suspicious + root_suspicious
     review = build_review + validation_review
+    if normal_mode:
+        root_actionable, root_review = prepare_root_moves(root_actionable, plans)
+        review.extend(root_review)
 
     if normal_mode:
         groups = categorize_maintenance(actionable, root_actionable)
@@ -4528,7 +4639,7 @@ def run_maintenance(args, report_handle=None) -> int:
 
     for plan in root_actionable:
         detail(f"[MOVE] [{plan.library_name}] {plan.source}")
-        detail(f"    -> {plan.target}")
+        detail(f"    -> {plan.target} ({len(plan.companions)} associated files)")
         if not args.write:
             detail("       [DRY RUN: not moved]")
         detail()
@@ -4601,30 +4712,11 @@ def run_maintenance(args, report_handle=None) -> int:
                     if report_handle is not None:
                         print(f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}", file=report_handle)
 
-            runtime_reserved: set[Path] = set()
             for plan in root_actionable:
                 try:
-                    target_dir = plan.target.parent
-                    if target_dir.exists():
-                        if not target_dir.is_dir() or target_dir.is_symlink():
-                            raise OSError(f"unsafe target folder: {target_dir}")
-                    else:
-                        target_dir.mkdir()
-
-                    preferred_target = target_dir / plan.source.name
-                    actual_target = available_file_target(preferred_target, runtime_reserved)
-                    runtime_reserved.add(actual_target)
-
-                    os.rename(plan.source, actual_target)
+                    execute_root_move(plan, rename_log_handle, rename_run_id)
                     moved += 1
-                    write_rename_log(
-                        rename_log_handle,
-                        rename_run_id,
-                        "MOVED",
-                        plan,
-                        target=actual_target,
-                    )
-                    detail(f"[MOVED] {plan.source} -> {actual_target}")
+                    detail(f"[MOVED] {plan.source} -> {plan.target} ({len(plan.companions)} associated files)")
                 except OSError as exc:
                     errors += 1
                     write_rename_log(

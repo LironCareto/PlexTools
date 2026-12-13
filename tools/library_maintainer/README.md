@@ -381,3 +381,7 @@ After reviewing the missing-year preview, apply only that category with:
 ```bash
 python3 plex_library_maintainer.py --category missing_year --write
 ```
+
+## Root movie companions (M2)
+
+Root movie previews include an `Associated files` count, not a long filename list. M2 uses the existing M3 filename association rule (matching video stem or stem followed by a dot) for known subtitle and auxiliary extensions. It checks all root videos, including unindexed videos, to reject ambiguous matches. Unknown matching entries, generic root subtitle directories, unsafe files, existing destination folders, conflicting plans and inferred editions requiring review are blocked. Video and companion names are preserved. Execution rechecks the group, creates a new directory, moves companions first and video last, and records each file move in the per-run audit log. On failure it attempts rollback and records rollback errors. M2 write remains disabled pending review of the revised previews. No automatic association is attempted for unrelated names.
