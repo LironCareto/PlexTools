@@ -389,3 +389,5 @@ Root movie previews include an `Associated files` count, not a long filename lis
 Root move summaries explicitly report candidate, blocked and ready counts and reasons for blocked candidates. Apply reviewed M2 proposals with `python3 plex_library_maintainer.py --category root_file_move --write`. Do not combine this write with other categories.
 
 Review summaries break down blocked cases by reason without changing write eligibility.
+
+Physical collection folders (not Plex collections) are preserved by M1/M3. Set `tools.library_maintainer.collection_prefix` in config to change the default `_`; an empty string disables recognition. Other tools are unaffected.

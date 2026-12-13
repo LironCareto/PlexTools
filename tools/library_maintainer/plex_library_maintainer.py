@@ -657,6 +657,8 @@ def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
     path_maps: list[tuple[str, str]],
+    collection_prefix: str = "_",
+    preserved=None,
 ) -> tuple[list[FolderPlan], list[RootFilePlan], list[str], list[str], int]:
     library_by_id = {library.id: library for library in libraries}
     roots = library_root_paths(conn, list(library_by_id), path_maps)
@@ -703,6 +705,11 @@ def build_plans(
     folder_plans: list[FolderPlan] = []
 
     for source, metadata_set in folder_metadata.items():
+        if collection_prefix and source.name.startswith(collection_prefix):
+            skipped += 1
+            if preserved is not None:
+                preserved.append(source)
+            continue
         if len(metadata_set) != 1:
             skipped += 1
             values = ", ".join(
@@ -4587,10 +4594,17 @@ def run_maintenance(args, report_handle=None) -> int:
                 visual_quality=args.visual_quality,
             )
 
+        collection_prefix = library_config.get("collection_prefix", "_")
+        if not isinstance(collection_prefix, str):
+            print("[FATAL] collection_prefix must be a string.", file=sys.stderr)
+            return 2
+        preserved_collections = []
         plans, root_file_plans, build_review, unsafe_names, build_skipped = build_plans(
             conn,
             libraries,
             path_maps,
+            collection_prefix=collection_prefix,
+            preserved=preserved_collections,
         )
     except sqlite3.Error as exc:
         print(f"[FATAL] Plex database query failed: {exc}", file=sys.stderr)
@@ -4704,6 +4718,8 @@ def run_maintenance(args, report_handle=None) -> int:
     for line in suspicious:
         detail(line)
 
+    for source in preserved_collections:
+        detail(f"[COLLECTION] {source}")
     for line in review:
         detail(line)
 
@@ -4800,6 +4816,7 @@ def run_maintenance(args, report_handle=None) -> int:
     summary(f"Moved               : {moved}")
     summary(f"Unsafe names        : {len(unsafe_names)}")
     summary(f"Suspicious matches  : {len(suspicious)}")
+    summary(f"Collections preserved: {len(preserved_collections)}")
     summary(f"Needs review        : {len(review)}")
     review_counts = defaultdict(int)
     for line in review:
