@@ -697,6 +697,41 @@ def read_association(folder):
     return data
 
 
+REVIEW_FIELDS = ("Folder", "Primary title", "Primary year", "Associated title",
+                 "Associated year", "Action")
+
+
+def association_preview_rows(cases):
+    for folder, members in sorted(cases.items(), key=lambda item: str(item[0])):
+        primary = [item for item in members if canonical_folder_name(*item) == folder.name]
+        for title, year in sorted(members, key=lambda item: (item[0], item[1] or 0)):
+            if len(primary) == 1 and (title, year) == primary[0]:
+                continue
+            main, main_year = primary[0] if len(primary) == 1 else ("", None)
+            yield (str(folder), main, main_year, title, year, "")
+
+
+def export_review_preview(path, cases):
+    rows = list(association_preview_rows(cases))
+    if not rows:
+        return None
+    stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    index = 0
+    while True:
+        suffix = stamp if not index else f"{stamp}-{index}"
+        output = path.with_name(f"{path.stem}-{suffix}{path.suffix or '.tsv'}")
+        try:
+            handle = output.open("x", encoding="utf-8-sig", newline="")
+            break
+        except FileExistsError:
+            index += 1
+    with handle:
+        writer = csv.writer(handle, delimiter="\t")
+        writer.writerow(REVIEW_FIELDS)
+        writer.writerows(rows)
+    return output
+
+
 def build_plans(
     conn: sqlite3.Connection,
     libraries: list[Library],
@@ -4299,6 +4334,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Filter M1/M2 proposals by comma-separated categories (repeatable); cosmetic selects all purely cosmetic changes.")
     maintenance.add_argument("--rename-preview", type=Path, metavar="FILE",
                              help="Export actionable M1/M2 proposals to a new TSV file for review (read-only).")
+    maintenance.add_argument("--review-preview", type=Path, metavar="FILE",
+                             help="Export editable associated-title review TSV.")
     maintenance.add_argument("--analyze-residue", action="store_true",
                              help="Read-only analysis of text outside the Plex movie title and year.")
 
@@ -4432,6 +4469,9 @@ def run_maintenance(args, report_handle=None) -> int:
     normal_mode = not (args.report or args.list_libraries or args.analyze_residue or
                        args.analyze_collisions or args.plan_collisions or
                        args.merge_collision or args.merge_ready_collisions)
+    if args.review_preview is not None and (not normal_mode or args.write or args.rename_preview or args.category):
+        print("[FATAL] --review-preview requires standalone read-only maintenance.", file=sys.stderr)
+        return 2
     try:
         selected_categories = parse_rename_categories(args.category)
     except ValueError as exc:
@@ -4684,6 +4724,15 @@ def run_maintenance(args, report_handle=None) -> int:
         return 2
     finally:
         conn.close()
+
+    if args.review_preview is not None:
+        try:
+            output = export_review_preview(args.review_preview, association_cases)
+        except OSError as exc:
+            print(f"[FATAL] {exc}", file=sys.stderr)
+            return 2
+        summary(f"Review preview: {output}" if output else "Review preview: no cases; no TSV created.")
+        return 0
 
     if args.merge_collision:
         try:

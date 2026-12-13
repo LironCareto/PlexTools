@@ -30,3 +30,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(lm.association_members(data), {("Main", 2000), ("Short", 2001)})
         with self.assertRaises(ValueError):
             lm.association_members(dict(data, schema_version=2))
+
+    def test_review_preview_rows(self):
+        folder = Path("Example (2000)")
+        rows = list(lm.association_preview_rows({folder: {("Example", 2000), ("Short", 2001)}}))
+        self.assertEqual(rows, [(str(folder), "Example", 2000, "Short", 2001, "")])
