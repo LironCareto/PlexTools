@@ -35,7 +35,7 @@ PlexLibraryMaintainer is deliberately conservative:
 - Destination folders are never merged by the M1 folder-renaming operation.
 - A trailing Plex-style `{edition-...}` marker already present in the source
   folder is preserved literally in the target name.
-- M1 applies only two explicit title substitutions: `:` → `;` and `?` → `¿`.
+- M1 and M2 replace `:` with `.`, remove `?` and `¿`, and collapse surplus spaces.
 - Other unsafe DSM/SMB target names are skipped rather than guessed or rewritten.
 - Proposed renames with an extremely weak textual relationship between the current
   folder name and Plex title are reported as `[SUSPICIOUS]` and skipped.
@@ -178,15 +178,16 @@ The filesystem operation performed in M1 is renaming the movie's first directory
 <Plex title>
 ```
 
-Before building that folder name, M1 applies only these explicit conventions:
+Before building that folder name, M1 and M2 apply only these explicit conventions:
 
 ```text
-:  -> ;
-?  -> ¿
+:  -> .
+?  -> (removed)
+¿  -> (removed)
 ```
 
 For example, `Example: Subtitle (2016)` becomes
-`Example; Subtitle (2016)`. M1 does not invent substitutions for other
+`Example. Subtitle (2016)`. Surplus spaces are collapsed and leading/trailing whitespace is trimmed. M1 does not invent substitutions for other
 problematic characters.
 
 Existing trailing edition markers are part of the folder identity and are kept
