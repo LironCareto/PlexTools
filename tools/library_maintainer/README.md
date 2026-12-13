@@ -119,7 +119,20 @@ python3 plex_library_maintainer.py \
   --library "Documentaries"
 ```
 
-A dry-run prints every proposed rename but changes nothing.
+A dry-run prints a summary by default and changes nothing. Use `--verbose` to
+display every proposal and diagnostic, or `--log-file FILE` to save the complete
+maintenance report while keeping the console concise. Both flags can be combined.
+
+```bash
+python3 plex_library_maintainer.py --verbose
+python3 plex_library_maintainer.py --log-file maintenance.log
+```
+
+The report must be a new file; existing files are never overwritten.
+Explicit collision diagnostics and duplicate reports retain their existing
+console output. The new report option applies to M1/M2 and M3 diagnostic
+runs, not duplicate reports or collision execution. The mandatory write audit
+log remains separate and unchanged.
 
 ### M1 folder-selection rule
 

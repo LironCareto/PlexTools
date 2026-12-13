@@ -3822,6 +3822,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    common.add_argument("--verbose", action="store_true",
+                        help="Show detailed M1/M2 maintenance output.")
+    common.add_argument("--log-file", type=Path, metavar="FILE",
+                        help="Save the full M1/M2 report to a new file (never overwrite).")
+
     maintenance = parser.add_argument_group("M1/M2 - library normalization")
     maintenance.add_argument(
         "--write",
@@ -3925,6 +3930,39 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.log_file is None:
+        return run_maintenance(args)
+    if args.report or args.list_libraries or args.merge_collision or args.merge_ready_collisions:
+        print("[FATAL] --log-file supports normal maintenance and M3 diagnostics only.", file=sys.stderr)
+        return 2
+    try:
+        # Exclusive creation protects existing reports and other files.
+        report = args.log_file.open("x", encoding="utf-8")
+    except OSError as exc:
+        print(f"[FATAL] Could not create report: {exc}", file=sys.stderr)
+        return 2
+    with report:
+        return run_maintenance(args, report)
+
+
+def run_maintenance(args, report=None) -> int:
+    def detail(*values, **kwargs):
+        if args.verbose or args.analyze_collisions or args.plan_collisions:
+            print(*values, **kwargs)
+        if report is not None:
+            print(*values, file=report, **kwargs)
+
+    def summary(*values, **kwargs):
+        print(*values, **kwargs)
+        if report is not None:
+            print(*values, file=report, **kwargs)
+
+
+    if args.log_file is not None and (args.report or args.list_libraries or
+            args.merge_collision or args.merge_ready_collisions):
+        print("[FATAL] --log-file supports normal maintenance and M3 diagnostics only.",
+              file=sys.stderr)
+        return 2
 
     if (args.analyze_collisions or args.plan_collisions) and args.write:
         print(
@@ -4172,47 +4210,47 @@ def main() -> int:
     suspicious = suspicious + root_suspicious
     review = build_review + validation_review
 
-    print("PlexLibraryMaintainer")
-    print("====================")
-    print(f"Library DB : {library_db}")
-    print("DB access  : READ ONLY (SQLite mode=ro + PRAGMA query_only)")
-    print(f"Output     : {'WRITE' if args.write else 'DRY RUN'}")
-    print("Libraries  : " + ", ".join(library.name for library in libraries))
-    print()
+    detail("PlexLibraryMaintainer")
+    detail("====================")
+    detail(f"Library DB : {library_db}")
+    detail("DB access  : READ ONLY (SQLite mode=ro + PRAGMA query_only)")
+    detail(f"Output     : {'WRITE' if args.write else 'DRY RUN'}")
+    detail("Libraries  : " + ", ".join(library.name for library in libraries))
+    detail()
 
     for plan in actionable:
-        print(f"[RENAME] [{plan.library_name}] {plan.source}")
-        print(f"      -> {plan.target}")
+        detail(f"[RENAME] [{plan.library_name}] {plan.source}")
+        detail(f"      -> {plan.target}")
         if not args.write:
-            print("         [DRY RUN: not renamed]")
-        print()
+            detail("         [DRY RUN: not renamed]")
+        detail()
 
     for plan in root_actionable:
-        print(f"[MOVE] [{plan.library_name}] {plan.source}")
-        print(f"    -> {plan.target}")
+        detail(f"[MOVE] [{plan.library_name}] {plan.source}")
+        detail(f"    -> {plan.target}")
         if not args.write:
-            print("       [DRY RUN: not moved]")
-        print()
+            detail("       [DRY RUN: not moved]")
+        detail()
 
     for line in unsafe_names:
-        print(line)
+        detail(line)
 
     for line in suspicious:
-        print(line)
+        detail(line)
 
     for line in review:
-        print(line)
+        detail(line)
 
     for report in collision_reports:
-        print(report)
+        detail(report)
 
     for report in m3_analysis_reports:
-        print()
-        print(report)
+        detail()
+        detail(report)
 
     for report in m3_plan_reports:
-        print()
-        print(report)
+        detail()
+        detail(report)
 
     renamed = 0
     moved = 0
@@ -4244,7 +4282,7 @@ def main() -> int:
                     os.rename(plan.source, plan.target)
                     renamed += 1
                     write_rename_log(rename_log_handle, rename_run_id, "RENAMED", plan)
-                    print(f"[RENAMED] {plan.source} -> {plan.target}")
+                    detail(f"[RENAMED] {plan.source} -> {plan.target}")
                 except OSError as exc:
                     errors += 1
                     write_rename_log(rename_log_handle, rename_run_id, "ERROR", plan, error=exc)
@@ -4252,6 +4290,8 @@ def main() -> int:
                         f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}",
                         file=sys.stderr,
                     )
+                    if report is not None:
+                        print(f"[ERROR] Could not rename {plan.source} -> {plan.target}: {exc}", file=report)
 
             runtime_reserved: set[Path] = set()
             for plan in root_actionable:
@@ -4276,7 +4316,7 @@ def main() -> int:
                         plan,
                         target=actual_target,
                     )
-                    print(f"[MOVED] {plan.source} -> {actual_target}")
+                    detail(f"[MOVED] {plan.source} -> {actual_target}")
                 except OSError as exc:
                     errors += 1
                     write_rename_log(
@@ -4290,32 +4330,36 @@ def main() -> int:
                         f"[ERROR] Could not move {plan.source}: {exc}",
                         file=sys.stderr,
                     )
+                    if report is not None:
+                        print(f"[ERROR] Could not move {plan.source}: {exc}", file=report)
         finally:
             rename_log_handle.close()
 
     print()
-    print("Summary")
-    print("=======")
-    print(f"Items examined      : {len(plans) + len(root_file_plans) + build_skipped}")
-    print(f"Already normalized  : {already_normalized}")
-    print(f"Would rename        : {len(actionable) if not args.write else 0}")
-    print(f"Would move          : {len(root_actionable) if not args.write else 0}")
-    print(f"Renamed             : {renamed}")
-    print(f"Moved               : {moved}")
-    print(f"Unsafe names        : {len(unsafe_names)}")
-    print(f"Suspicious matches  : {len(suspicious)}")
-    print(f"Needs review        : {len(review)}")
-    print(f"Collision groups    : {len(collision_reports)}")
-    print(f"M3 analyses         : {len(m3_analysis_reports)}")
-    print(f"M3 planned moves    : {m3_planned_moves}")
-    print(f"M3 blocked sources  : {m3_blocked_sources}")
-    print(f"Errors              : {errors}")
+    summary("Summary")
+    summary("=======")
+    summary(f"Items examined      : {len(plans) + len(root_file_plans) + build_skipped}")
+    summary(f"Already normalized  : {already_normalized}")
+    summary(f"Would rename        : {len(actionable) if not args.write else 0}")
+    summary(f"Would move          : {len(root_actionable) if not args.write else 0}")
+    summary(f"Renamed             : {renamed}")
+    summary(f"Moved               : {moved}")
+    summary(f"Unsafe names        : {len(unsafe_names)}")
+    summary(f"Suspicious matches  : {len(suspicious)}")
+    summary(f"Needs review        : {len(review)}")
+    summary(f"Collision groups    : {len(collision_reports)}")
+    summary(f"M3 analyses         : {len(m3_analysis_reports)}")
+    summary(f"M3 planned moves    : {m3_planned_moves}")
+    summary(f"M3 blocked sources  : {m3_blocked_sources}")
+    summary(f"Errors              : {errors}")
     if rename_log_path is not None:
-        print(f"Rename audit log    : {rename_log_path}")
+        summary(f"Rename audit log    : {rename_log_path}")
 
     if not args.write:
-        print("\nDRY RUN ONLY. Nothing was changed. Add --write to apply folder renames and root-file moves.")
+        summary("\nDRY RUN ONLY. Nothing was changed. Add --write to apply folder renames and root-file moves.")
 
+    if report is not None:
+        print(f"Detailed report: {args.log_file}")
     return 1 if errors else 0
 
 
