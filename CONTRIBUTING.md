@@ -35,6 +35,8 @@ python3 -m unittest discover -s tests -v
 
 On POSIX systems the hooks must be executable. Some filesystems or checkout settings do not preserve executable bits. If the filesystem disallows execution, use an executable local hooks directory instead; do not assume configuration alone activates hooks.
 
+The integration tests probe actual script execution in temporary directories, rather than assuming the system temporary directory permits execution. Set `PLEXTOOLS_TEST_TMPDIR` to a writable executable filesystem if automatic discovery fails. A successful test does not prove that the hooks in the production clone can execute; verify that separately.
+
 The hooks inspect staged files, commit messages and outgoing commit snapshots.
 A failed or incomplete scan blocks the corresponding local Git operation.
 For private literal deny rules, edit the local file returned by

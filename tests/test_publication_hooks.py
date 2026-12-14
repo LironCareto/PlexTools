@@ -12,7 +12,27 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which("git") and os.name == "posix", "requires Git and POSIX hooks")
 class PublicationHookTests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
+        # A system temporary directory can be mounted noexec. Probe actual
+        # execution, not just permission bits, before selecting a location.
+        candidates = [os.environ.get("PLEXTOOLS_TEST_TMPDIR"), tempfile.gettempdir(),
+                      str(Path.home()), str(ROOT)]
+        directory = None
+        for base in dict.fromkeys(filter(None, candidates)):
+            candidate = None
+            try:
+                candidate = tempfile.TemporaryDirectory(prefix="hook-test-", dir=base)
+                probe = Path(candidate.name) / "probe"
+                probe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                probe.chmod(0o700)
+                if subprocess.run([str(probe)], capture_output=True).returncode == 0:
+                    directory = candidate
+                    break
+            except OSError:
+                pass
+            finally:
+                if candidate is not None and candidate is not directory:
+                    candidate.cleanup()
+        self.assertIsNotNone(directory, "No executable temporary location; set PLEXTOOLS_TEST_TMPDIR")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.repo = self.root / "source"
