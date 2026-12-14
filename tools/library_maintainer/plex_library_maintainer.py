@@ -33,6 +33,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
 from plextools_core.planning import OperationProposal, PathChange
+from plextools_core.execution import execute_reviewed
 from plextools_core.reporting import open_unique_report, write_audit_record
 from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, find_media_tool
@@ -4117,6 +4118,49 @@ def maintenance_proposals(folder_plans, root_plans):
             PathChange(plan.source, plan.target),
             tuple(PathChange(source, target) for source, target in zip(plan.companions, plan.companion_targets)),
         )
+
+
+def execute_reviewed_folder_plans(plans, decisions, *, write=False, log_handle=None, run_id=None):
+    """Apply explicitly reviewed M1 folder renames, never M2/M3 operations.
+
+    Only existing write-enabled categories are eligible. The caller must
+    supply freshly built catalogue plans and an open audit log for writes.
+    """
+    plans = tuple(plans)
+    proposals = tuple(maintenance_proposals(plans, ()))
+    by_id = dict(zip((proposal.proposal_id for proposal in proposals), plans))
+    if write and (log_handle is None or not run_id):
+        raise ValueError("write requires an audit log")
+
+    def refresh(proposal):
+        plan = by_id[proposal.proposal_id]
+        if proposal.category not in WRITE_CATEGORIES or proposal.category == "root_file_move":
+            raise ValueError("category not enabled for folder writes")
+        if not plan.source.is_absolute() or not plan.target.is_absolute():
+            raise ValueError("reviewed writes require absolute paths")
+        if plan.source.parent != plan.target.parent:
+            raise ValueError("folder rename must stay within its parent")
+        if any(part.is_symlink() for part in (plan.source, *plan.source.parents)):
+            raise ValueError("symlinked source or ancestor")
+        if (plan.source / "plextools.json").exists() or (plan.source / "plextools.json").is_symlink():
+            raise ValueError("association metadata requires separate review")
+        ready, _, _, _ = validate_plans([plan])
+        safe, _ = split_suspicious_plans(ready, "M1")
+        if safe != [plan]:
+            raise ValueError("folder rename no longer passes validation")
+        return next(maintenance_proposals(safe, ()))
+
+    def execute(proposal):
+        plan = by_id[proposal.proposal_id]
+        if plan.target.exists() or plan.target.is_symlink():
+            raise OSError("target already exists")
+        os.rename(plan.source, plan.target)
+
+    def audit(status, proposal):
+        write_rename_log(log_handle, run_id, status, by_id[proposal.proposal_id])
+
+    return execute_reviewed(proposals, decisions, write=write, refresh=refresh,
+                            execute=execute, audit=audit)
 
 
 def export_rename_preview(path, folder_plans, root_plans):
