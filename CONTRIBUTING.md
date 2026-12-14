@@ -50,3 +50,37 @@ available intermediate commits and unit tests. It is detective, not a
 pre-publication privacy barrier. Hooks can be bypassed and pattern matching
 cannot identify every private value, obfuscated secret or real media title.
 Review all changes manually as well. Never print matched private values.
+
+## Shared maintenance workflow
+
+The shared core provides configuration, read-only catalogue access, probing,
+reporting, immutable operation proposals, review decisions and execution
+callbacks. Existing maintenance commands remain available.
+
+For the operation-review workflow, run the Library Maintainer script with
+`--export-operations example.review.json` and optionally a category filter.
+For M3, use `--review-collision` with the same collision selector on export
+and apply. Edit only the explicit approval booleans in the private manifest.
+Run with `--apply-operations example.review.json` and the same selection to
+check the current approved proposals without changing files. Add `--write`
+only after reviewing the exact local plan. Execute one operation type per
+run. Never publish manifests or audit logs.
+
+The reviewed execution engine revalidates the selected plan before writes
+and stops on failure. It is not a transactional filesystem engine: earlier
+successful operations may remain after a failure, and concurrent filesystem
+changes are not fully excluded. Keep other writers stopped while applying
+plans. The legacy CLI is not retroactively converted to mandatory per-item
+approval.
+
+For real-catalogue compatibility, run from the repository root:
+
+```bash
+python3 scripts/validate_catalogue.py
+```
+
+This opens the configured Plex database read-only and prints aggregate counts
+only. It compares episode part identity with the hierarchical inventory and
+reports missing ancestors and shared indexed paths. It does not enumerate
+unindexed files or establish physical identity of aliases and hardlinks.
+A catalogue without indexed episodes cannot validate series compatibility.
