@@ -32,6 +32,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.media_tools import configured_executable, find_media_tool
 from plextools_core.database import open_readonly
 from plextools_core.inventory import MOVIE, catalogue_parts
 from plextools_core.paths import apply_path_maps, config_path_maps, parse_path_map
@@ -2965,22 +2966,7 @@ def classify_duration_cluster(cluster):
 
 
 def find_ffmpeg():
-    """Locate ffmpeg in PATH or common package locations."""
-    found = shutil.which("ffmpeg")
-    if found:
-        return found
-
-    candidates = [
-        Path("/bin/ffmpeg"),
-        Path("/usr/bin/ffmpeg"),
-        Path("/usr/local/bin/ffmpeg"),
-    ]
-    candidates.extend(sorted(Path("/var/packages").glob("*/target/bin/ffmpeg")))
-
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
+    return find_media_tool("ffmpeg")
 
 
 def visual_sample_metrics(
@@ -3315,35 +3301,9 @@ def describe_subtitles(version) -> str:
     return ", ".join(items)
 
 
-def configured_executable(value, key: str):
-    """Validate an optional private executable path from local config."""
-    if value in (None, ""):
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"'{key}' in config must be a string")
-    path = Path(value)
-    if not path.is_file() or not os.access(path, os.X_OK):
-        raise ValueError(f"Configured {key} is not an executable file: {path}")
-    return str(path)
-
 
 def find_ffprobe():
-    """Locate ffprobe in PATH or common package locations."""
-    found = shutil.which("ffprobe")
-    if found:
-        return found
-
-    candidates = [
-        Path("/bin/ffprobe"),
-        Path("/usr/bin/ffprobe"),
-        Path("/usr/local/bin/ffprobe"),
-    ]
-    candidates.extend(sorted(Path("/var/packages").glob("*/target/bin/ffprobe")))
-
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
+    return find_media_tool("ffprobe")
 
 
 def google_sheet_settings(library_config: dict) -> dict[str, object]:
