@@ -4163,6 +4163,51 @@ def execute_reviewed_folder_plans(plans, decisions, *, write=False, log_handle=N
                             execute=execute, audit=audit)
 
 
+def execute_reviewed_root_plans(plans, decisions, *, write=False, log_handle=None, run_id=None):
+    """Apply approved M2 bundles without reallocating their exact destinations."""
+    plans = tuple(plans)
+    proposals = tuple(maintenance_proposals((), plans))
+    by_id = dict(zip((proposal.proposal_id for proposal in proposals), plans))
+    if write and (log_handle is None or not run_id):
+        raise ValueError("write requires an audit log")
+
+    def refresh(proposal):
+        plan = by_id[proposal.proposal_id]
+        changes = proposal.companions + (proposal.primary,)
+        for change in changes:
+            if not change.source.is_absolute() or not change.target.is_absolute():
+                raise ValueError("reviewed writes require absolute paths")
+            if change.source.parent != plan.source.parent or change.target.parent != plan.target.parent:
+                raise ValueError("bundle paths outside planned directories")
+            if any(part.is_symlink() for part in (change.source, *change.source.parents,
+                                                  change.target, *change.target.parents)):
+                raise ValueError("symlinked bundle path or ancestor")
+        destination = plan.target.parent
+        if destination.parent != plan.source.parent:
+            raise ValueError("root move must stay within its library root")
+        if (destination / "plextools.json").exists() or (destination / "plextools.json").is_symlink():
+            raise ValueError("association metadata requires separate review")
+        fresh = preflight_root_move(plan)
+        if fresh.companions != plan.companions:
+            raise ValueError("associated files changed after approval")
+        occupied = {entry.name.casefold() for entry in destination.iterdir()} if destination.exists() else set()
+        names = [change.target.name.casefold() for change in changes]
+        if len(set(names)) != len(names) or occupied.intersection(names):
+            raise ValueError("approved destination is no longer available")
+        if any(not change.source.is_file() for change in changes):
+            raise ValueError("approved source is no longer available")
+        return proposal
+
+    def execute(proposal):
+        execute_root_move(by_id[proposal.proposal_id], log_handle, run_id)
+
+    def audit(status, proposal):
+        write_rename_log(log_handle, run_id, status, by_id[proposal.proposal_id])
+
+    return execute_reviewed(proposals, decisions, write=write, refresh=refresh,
+                            execute=execute, audit=audit)
+
+
 def export_rename_preview(path, folder_plans, root_plans):
     """Return the timestamped preview path, or None when nothing is selected."""
     proposals = tuple(maintenance_proposals(folder_plans, root_plans))
