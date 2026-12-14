@@ -34,3 +34,5 @@ renames-*.txt
 # Local normalizer state and temporary media artifacts
 mp4-normalizer.json
 *.mp4.bak
+
+*.review.json

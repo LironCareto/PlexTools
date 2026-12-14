@@ -41,6 +41,7 @@ def inspect(path, data, rules=()):
     if (name in NAMES or (name.startswith(".env.") and name != ".env.example")
             or p.suffix.casefold() in SUFFIXES
             or any(part.casefold() in {"logs", "reports", "__pycache__", ".venv"} for part in p.parts)
+            or name.endswith(".review.json")
             or re.match(r"(?:dryrun|maintenance-|residues-|renames-).*\.txt$", name)):
         findings.add("runtime artifact")
     if len(data) > MAX_BYTES or b"\0" in data:

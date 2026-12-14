@@ -27,6 +27,7 @@ Use English commit messages and small, focused changes. Keep the roadmap and iss
 Enable the repository hooks in each local clone:
 
 ```bash
+chmod +x .githooks/pre-commit .githooks/commit-msg .githooks/pre-push
 git config --local core.hooksPath .githooks
 python3 scripts/privacy_gate.py snapshot
 python3 -m unittest discover -s tests -v
@@ -50,3 +51,28 @@ available intermediate commits and unit tests. It is detective, not a
 pre-publication privacy barrier. Hooks can be bypassed and pattern matching
 cannot identify every private value, obfuscated secret or real media title.
 Review all changes manually as well. Never print matched private values.
+
+## API publication preflight
+
+The dependency-free JavaScript expression in `scripts/api_preflight.js`
+returns a validator for exact UTF-8 blob entries and public messages. Use a
+reviewed, pinned version of the validator in the publishing process, before
+any remote write. Pass every proposed tree entry and message plus available
+private literal rules to `prepare`. Send only the returned frozen entries
+and messages, not the original mutable inputs. The validator rejects
+unsupported blob references, symlinks, binary text and malformed paths
+rather than attempting to inspect unseen content. For issue or pull request
+text, pass no tree entries and include every public text field as a message.
+
+Run its independent synthetic tests with Node.js:
+
+```bash
+node tests/test_api_preflight.js
+```
+
+This is a callable preventive guard, not an access-control boundary.
+Unrestricted API credentials can bypass it. A publishing client must
+explicitly invoke the guard, include private rules available in that client,
+and stop on failure. The JavaScript and Python detectors have overlapping
+coverage but are not formally equivalent. Never load unreviewed remote
+JavaScript for publication.

@@ -33,5 +33,7 @@ jobs:
           else
             printf 'local %s remote %s\n' "$TIP" "$base" | python3 scripts/privacy_gate.py outgoing
           fi
+      - name: Test API publication preflight
+        run: node tests/test_api_preflight.js
       - name: Run regression suite
         run: python3 -m unittest discover -s tests -v
