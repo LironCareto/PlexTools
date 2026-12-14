@@ -1,0 +1,37 @@
+name: Privacy and tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  publication-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Scan published snapshot and commit message
+        run: python3 scripts/privacy_gate.py commit HEAD
+      - name: Scan intermediate commits
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          base="${BASE:-$BEFORE}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "No previous tip available; checking current snapshot only."
+          else
+            printf 'local %s remote %s\n' "$TIP" "$base" | python3 scripts/privacy_gate.py outgoing
+          fi
+      - name: Run regression suite
+        run: python3 -m unittest discover -s tests -v
