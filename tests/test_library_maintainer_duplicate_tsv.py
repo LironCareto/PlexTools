@@ -2,7 +2,7 @@
 """Regression tests for incremental duplicate TSV writing."""
 
 import csv
-import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,10 +14,9 @@ MODULE_PATH = (
     / "plex_library_maintainer.py"
 )
 
-spec = importlib.util.spec_from_file_location("plex_library_maintainer", MODULE_PATH)
-module = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(module)
+if str(MODULE_PATH.parent) not in sys.path:
+    sys.path.insert(0, str(MODULE_PATH.parent))
+import plex_library_maintainer as module
 
 
 class DuplicateTsvWritingTests(unittest.TestCase):

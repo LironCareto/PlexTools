@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the MP4 normalizer."""
 
-import importlib.util
+import sys
 import sqlite3
 import struct
 import tempfile
@@ -16,10 +16,9 @@ MODULE_PATH = (
     / "plex_mp4_normalizer.py"
 )
 
-spec = importlib.util.spec_from_file_location("plex_mp4_normalizer", MODULE_PATH)
-module = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(module)
+if str(MODULE_PATH.parent) not in sys.path:
+    sys.path.insert(0, str(MODULE_PATH.parent))
+import plex_mp4_normalizer as module
 
 
 def box(kind: bytes, payload: bytes = b"") -> bytes:
