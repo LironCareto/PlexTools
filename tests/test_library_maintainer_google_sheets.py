@@ -1,23 +1,12 @@
 #!/usr/bin/env python3
 """Regression tests for duplicate-report Google Sheets helpers."""
 
-import importlib.util
 import sys
 import unittest
 from pathlib import Path
 
-MODULE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "tools"
-    / "library_maintainer"
-    / "plex_library_maintainer.py"
-)
-
-spec = importlib.util.spec_from_file_location("plex_library_maintainer", MODULE_PATH)
-module = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-sys.modules[spec.name] = module
-spec.loader.exec_module(module)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "library_maintainer"))
+import plex_library_maintainer as module
 
 
 class GoogleSheetsExportTests(unittest.TestCase):
