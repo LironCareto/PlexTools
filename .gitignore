@@ -30,3 +30,6 @@ plextools.json
 maintenance-*.txt
 residues-*.txt
 renames-*.txt
+
+# Private operation review manifests
+*.review.json

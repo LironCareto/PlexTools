@@ -34,6 +34,7 @@ if _REPO_ROOT not in sys.path:
 from plextools_core.config import DEFAULT_CONFIG, load_config
 from plextools_core.planning import OperationProposal, PathChange
 from plextools_core.execution import execute_reviewed
+from plextools_core.review import ReviewDecision, approved_proposals
 from plextools_core.collision import CollisionProposal
 from plextools_core.reporting import open_unique_report, write_audit_record
 from plextools_core.probe import ProbeError, probe_json
@@ -4318,6 +4319,75 @@ def export_rename_preview(path, folder_plans, root_plans):
     return output_path
 
 
+def export_operation_review(path, proposals):
+    """Export a private, editable decision manifest; never overwrite a file."""
+    manifest = {"schema_version": 1, "proposals": [
+        {"proposal_id": proposal.proposal_id, "approved": False, "proposal": proposal.payload()}
+        for proposal in proposals
+    ]}
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(manifest, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+
+
+def load_operation_review(path, proposals):
+    """Reject unknown, modified or ambiguous rows; only explicit true approves."""
+    with path.open(encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1 or not isinstance(manifest.get("proposals"), list):
+        raise ValueError("invalid review manifest")
+    known = {proposal.proposal_id: proposal for proposal in proposals}
+    decisions = []
+    seen = set()
+    for row in manifest["proposals"]:
+        if not isinstance(row, dict) or set(row) != {"proposal_id", "approved", "proposal"}:
+            raise ValueError("invalid review row")
+        decision = ReviewDecision(row["proposal_id"], row["approved"])
+        if decision.proposal_id in seen:
+            raise ValueError("duplicate review row")
+        seen.add(decision.proposal_id)
+        if not decision.approved:
+            continue
+        proposal = known.get(decision.proposal_id)
+        if proposal is None or proposal.payload() != row["proposal"]:
+            raise ValueError("approved proposal no longer matches current plan")
+        decisions.append(decision)
+    return decisions
+
+
+def run_operation_review(args, folders, roots, all_plans, summary):
+    """Expose the shared engine without changing existing CLI write modes."""
+    if args.review_collision:
+        proposals = [collision_proposal(build_collision_execution_plan(all_plans, args.review_collision))]
+    else:
+        proposals = list(maintenance_proposals(folders, roots))
+        proposals = [p for p in proposals if p.category in WRITE_CATEGORIES]
+    if args.export_operations:
+        export_operation_review(args.export_operations, proposals)
+        summary(f"Private review manifest: {len(proposals)} proposals")
+        return 0
+    decisions = load_operation_review(args.apply_operations, proposals)
+    approved = approved_proposals(proposals, decisions)
+    kinds = {p.payload()["operation"] for p in approved}
+    if len(kinds) > 1:
+        raise ValueError("review and apply one operation type per run")
+    summary(f"Approved operations: {len(approved)}")
+    if not args.write or not approved:
+        summary("Nothing changed.")
+        return 0
+    log_path, handle, run_id = create_rename_log()
+    with handle:
+        if kinds == {"MERGE"}:
+            execute_reviewed_collision(all_plans, approved[0], decisions, write=True,
+                                       log_handle=handle, run_id=run_id)
+        elif kinds == {"MOVE"}:
+            execute_reviewed_root_plans(roots, decisions, write=True, log_handle=handle, run_id=run_id)
+        else:
+            execute_reviewed_folder_plans(folders, decisions, write=True, log_handle=handle, run_id=run_id)
+    summary(f"Audit log: {log_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -4409,6 +4479,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     maintenance.add_argument("--category", action="append", default=[], metavar="LIST",
                              help="Filter M1/M2 proposals by comma-separated categories (repeatable); cosmetic selects all purely cosmetic changes.")
+    operation_review = maintenance.add_mutually_exclusive_group()
+    operation_review.add_argument("--export-operations", type=Path, metavar="FILE",
+                                  help="Export private JSON operation review manifest.")
+    operation_review.add_argument("--apply-operations", type=Path, metavar="FILE",
+                                  help="Revalidate approved manifest entries; add --write to execute.")
+    maintenance.add_argument("--review-collision", metavar="FOLDER",
+                             help="Select one M3 group for operation manifest export or apply.")
     maintenance.add_argument("--rename-preview", type=Path, metavar="FILE",
                              help="Export actionable M1/M2 proposals to a new TSV file for review (read-only).")
     maintenance.add_argument("--apply-review", type=Path, metavar="FILE",
@@ -4548,6 +4625,14 @@ def run_maintenance(args, report_handle=None) -> int:
     normal_mode = not (args.report or args.list_libraries or args.analyze_residue or
                        args.analyze_collisions or args.plan_collisions or
                        args.merge_collision or args.merge_ready_collisions)
+    operation_mode = args.export_operations is not None or args.apply_operations is not None
+    if operation_mode and (not normal_mode or args.apply_review or args.review_preview or args.rename_preview
+                           or args.accept_title_mismatch or (args.export_operations and args.write)):
+        print("[FATAL] operation review requires standalone maintenance; export is read-only.", file=sys.stderr)
+        return 2
+    if args.review_collision and (not operation_mode or args.category):
+        print("[FATAL] --review-collision requires operation review without category filters.", file=sys.stderr)
+        return 2
     if args.apply_review is not None and (not normal_mode or args.review_preview or args.rename_preview or args.category):
         print("[FATAL] --apply-review requires standalone maintenance.", file=sys.stderr)
         return 2
@@ -4562,7 +4647,7 @@ def run_maintenance(args, report_handle=None) -> int:
     if selected_categories and not normal_mode:
         print("[FATAL] --category is only supported for normal M1/M2 maintenance.", file=sys.stderr)
         return 2
-    if args.write and normal_mode and not selected_categories and args.apply_review is None:
+    if args.write and normal_mode and not selected_categories and args.apply_review is None and not operation_mode:
         print("[FATAL] M1/M2 --write requires explicit --category selection.", file=sys.stderr)
         return 2
     if args.write and normal_mode and "root_file_move" in selected_categories and len(selected_categories) != 1:
@@ -4889,6 +4974,13 @@ def run_maintenance(args, report_handle=None) -> int:
         else:
             actionable = [plan for category, items in groups.items()
                           if category != "root_file_move" for plan in items]
+
+    if operation_mode:
+        try:
+            return run_operation_review(args, actionable, root_actionable, plans, summary)
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[FATAL] Operation review refused: {exc}", file=sys.stderr)
+            return 2
 
     if args.rename_preview is not None:
         try:
