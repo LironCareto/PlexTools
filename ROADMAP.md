@@ -10,7 +10,7 @@ Status: baseline validated; ongoing safety requirements.
 - [x] Strengthen exclusions for local reports, configuration and metadata.
 - [x] Validate the seven maintenance increments with automated tests and a read-only library run.
 - [ ] Validate association metadata creation on an approved real case before relying on it.
-- [ ] Consolidate the automated test suite without reducing coverage ([#4](../../issues/4)).
+- [x] Consolidate the automated test suite without reducing coverage ([#4](../../issues/4)).
 
 The historical pattern audit is not proof of the absence of all secrets. Privacy checks remain mandatory for every future change. Prefer manual correction of exceptional cases over increasingly complex heuristics.
 
