@@ -32,6 +32,8 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.database import open_readonly
+from plextools_core.paths import apply_path_maps, config_path_maps, parse_path_map
 SUSPICIOUS_SIMILARITY_THRESHOLD = 0.55
 DUPLICATE_DURATION_TOLERANCE_SECONDS = 5.0
 VISUAL_TIMING_TOLERANCE_SECONDS = 2.0
@@ -101,60 +103,6 @@ class RootFilePlan:
     @property
     def comparison_name(self) -> str:
         return self.source.stem
-
-
-def open_readonly(db_path: Path) -> sqlite3.Connection:
-    if not db_path.is_file():
-        raise FileNotFoundError(f"Database not found: {db_path}")
-
-    uri = db_path.resolve().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only = ON")
-    return conn
-
-
-def parse_path_map(value: str) -> tuple[str, str]:
-    if "=" not in value:
-        raise argparse.ArgumentTypeError("path mapping must have the form FROM=TO")
-
-    source, target = value.split("=", 1)
-    source = source.rstrip("/\\")
-    target = target.rstrip("/\\")
-
-    if not source or not target:
-        raise argparse.ArgumentTypeError("path mapping must have the form FROM=TO")
-
-    return source, target
-
-
-def config_path_maps(config: dict) -> list[tuple[str, str]]:
-    raw = config.get("path_maps", [])
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise ValueError("'path_maps' in config must be a JSON array")
-
-    mappings: list[tuple[str, str]] = []
-    for item in raw:
-        if not isinstance(item, str):
-            raise ValueError("Each 'path_maps' entry must be a string in FROM=TO form")
-        mappings.append(parse_path_map(item))
-    return mappings
-
-
-def apply_path_maps(path: str, mappings: list[tuple[str, str]]) -> Path:
-    for source, target in mappings:
-        if path == source:
-            return Path(target)
-
-        for separator in ("/", "\\"):
-            prefix = source + separator
-            if path.startswith(prefix):
-                remainder = path[len(source):].lstrip("/\\")
-                return Path(target) / Path(remainder)
-
-    return Path(path)
 
 
 def canonical_title_component(title: str) -> str:
