@@ -27,10 +27,13 @@ Use English commit messages and small, focused changes. Keep the roadmap and iss
 Enable the repository hooks in each local clone:
 
 ```bash
+chmod +x .githooks/pre-commit .githooks/commit-msg .githooks/pre-push
 git config --local core.hooksPath .githooks
 python3 scripts/privacy_gate.py snapshot
 python3 -m unittest discover -s tests -v
 ```
+
+On POSIX systems the hooks must be executable. Some filesystems or checkout settings do not preserve executable bits. If the filesystem disallows execution, use an executable local hooks directory instead; do not assume configuration alone activates hooks.
 
 The hooks inspect staged files, commit messages and outgoing commit snapshots.
 A failed or incomplete scan blocks the corresponding local Git operation.

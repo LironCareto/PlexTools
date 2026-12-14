@@ -23,6 +23,10 @@ class PublicationHookTests(unittest.TestCase):
         self.git("config", "user.email", "example@example.invalid")
         self.git("config", "commit.gpgsign", "false")
         shutil.copytree(ROOT / ".githooks", self.repo / ".githooks")
+        for name in ("pre-commit", "commit-msg", "pre-push"):
+            hook = self.repo / ".githooks" / name
+            hook.chmod(0o755)
+            self.assertTrue(os.access(hook, os.X_OK), "test hook is not executable")
         (self.repo / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts" / "privacy_gate.py", self.repo / "scripts" / "privacy_gate.py")
         (self.repo / "tests").mkdir()
@@ -35,7 +39,10 @@ class PublicationHookTests(unittest.TestCase):
         self.git("push", "-q", "origin", "HEAD:refs/heads/example")
 
     def git(self, *args, check=True):
-        result = subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True)
+        # Do not inherit repository/index overrides from an enclosing Git hook.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        result = subprocess.run(["git", *args], cwd=self.repo, env=env,
+                                capture_output=True, text=True)
         if check:
             self.assertEqual(result.returncode, 0, "synthetic Git command failed")
         return result
