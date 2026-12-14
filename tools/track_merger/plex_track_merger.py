@@ -17,7 +17,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config.json"
+# Support direct script execution as well as the repository dispatcher.
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from plextools_core.config import DEFAULT_CONFIG, load_config
 
 THUMB_WIDTH = 32
 THUMB_HEIGHT = 18
@@ -44,20 +48,6 @@ class AlignmentModel:
     intercept: float
     matches: tuple[Match, ...]
     residuals: tuple[float, ...]
-
-
-def load_config(config_path: Path) -> dict:
-    if not config_path.is_file():
-        return {}
-
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Could not read config file {config_path}: {exc}") from exc
-
-    if not isinstance(data, dict):
-        raise ValueError(f"Config file {config_path} must contain a JSON object")
-    return data
 
 
 def configured_executable(value, key: str):
