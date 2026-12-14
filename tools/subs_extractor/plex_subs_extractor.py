@@ -18,7 +18,11 @@ from pathlib import Path
 
 LIBRARY_DB = "com.plexapp.plugins.library.db"
 BLOBS_DB = "com.plexapp.plugins.library.blobs.db"
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config.json"
+# Support direct script execution as well as the repository dispatcher.
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from plextools_core.config import DEFAULT_CONFIG, load_config
 
 
 def open_readonly(db_path: Path) -> sqlite3.Connection:
@@ -46,22 +50,6 @@ def parse_path_map(value: str) -> tuple[str, str]:
         raise argparse.ArgumentTypeError("path mapping must have the form FROM=TO")
 
     return source, target
-
-
-def load_config(config_path: Path) -> dict:
-    """Load optional local configuration from JSON."""
-    if not config_path.is_file():
-        return {}
-
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Could not read config file {config_path}: {exc}") from exc
-
-    if not isinstance(data, dict):
-        raise ValueError(f"Config file {config_path} must contain a JSON object")
-
-    return data
 
 
 def config_path_maps(config: dict) -> list[tuple[str, str]]:
