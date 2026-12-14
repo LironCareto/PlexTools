@@ -21,6 +21,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, resolve_media_tool
 
 THUMB_WIDTH = 32
@@ -56,38 +57,10 @@ def probe_media(ffprobe: str, path: Path) -> dict:
     if not path.is_file():
         raise ValueError(f"Media file not found: {path}")
 
-    command = [
-        ffprobe,
-        "-v",
-        "error",
-        "-show_format",
-        "-show_streams",
-        "-of",
-        "json",
-        str(path),
-    ]
-    result = subprocess.run(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit code {result.returncode}"
-        raise ValueError(f"ffprobe failed for {path}: {detail}")
-
     try:
-        data = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"ffprobe returned invalid JSON for {path}: {exc}") from exc
-
-    streams = data.get("streams", [])
-    format_info = data.get("format", {})
-    if not isinstance(streams, list) or not isinstance(format_info, dict):
-        raise ValueError(f"Unexpected ffprobe output for {path}")
-
-    return {"path": path, "format": format_info, "streams": streams}
+        return probe_json(ffprobe, path)
+    except ProbeError as exc:
+        raise ValueError(f"ffprobe failed for {path}: {exc}") from exc
 
 
 def float_value(value):

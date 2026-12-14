@@ -32,6 +32,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, find_media_tool
 from plextools_core.database import open_readonly
 from plextools_core.inventory import MOVIE, catalogue_parts
@@ -2574,36 +2575,12 @@ def probe_media_file(ffprobe: str, path: Path):
         return {"path": path, "error": "refusing to probe symlink"}
 
     try:
-        completed = subprocess.run(
-            [
-                ffprobe,
-                "-v",
-                "error",
-                "-print_format",
-                "json",
-                "-show_format",
-                "-show_streams",
-                str(path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        data = probe_json(ffprobe, path, timeout=60)
+    except (OSError, subprocess.TimeoutExpired, ProbeError) as exc:
         return {"path": path, "error": str(exc)}
 
-    if completed.returncode != 0:
-        message = completed.stderr.strip() or f"ffprobe exited {completed.returncode}"
-        return {"path": path, "error": message}
-
-    try:
-        data = json.loads(completed.stdout)
-    except json.JSONDecodeError as exc:
-        return {"path": path, "error": f"invalid ffprobe JSON: {exc}"}
-
-    format_info = data.get("format") or {}
-    streams = data.get("streams") or []
+    format_info = data["format"]
+    streams = data["streams"]
     video_streams = [stream for stream in streams if stream.get("codec_type") == "video"]
     audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
     subtitle_streams = [
