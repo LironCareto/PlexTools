@@ -19,12 +19,12 @@ The historical pattern audit is not proof of the absence of all secrets. Privacy
 | Order | Priority | Deliverable | Work item | Dependencies |
 | --- | --- | --- | --- | --- |
 | 1 | P1 | Test consolidation | [#4](../../issues/4) | Validated baseline |
-| 2 | P1 | Shared core and review engine | Foundation | Baseline; test coverage |
+| 2 | P1 | Shared core and review engine | [#7](../../issues/7) | Baseline; test coverage |
 | 3 | P1 | Minimal local review GUI | [#2](../../issues/2) | Shared core; review engine |
-| 4 | P2 | Exact file duplicate detection | [#5](../../issues/5), first increment | Shared inventory; independent of language detection |
+| 4 | P2 | Exact file duplicate detection | [#5](../../issues/5) | Shared inventory; independent of language detection |
 | 5 | P2 | Unknown track language detection | [#3](../../issues/3) | Shared inventory and probing |
-| 6 | P2 | Equivalent-version comparison | [#5](../../issues/5), second increment | Existing M4; language evidence where needed |
-| 7 | P2 | Advanced folder and extras organization | Maintenance follow-up | Review engine; GUI for convenient approval |
+| 6 | P2 | Equivalent-version comparison | [#8](../../issues/8) | Existing M4; language evidence where needed |
+| 7 | P2 | Advanced folder and extras organization | [#9](../../issues/9) | Review engine; GUI for convenient approval |
 | 8 | P3 | Incremental MP4 normalizer integration | [PR #1](../../pull/1) | Review existing implementation; shared safety conventions |
 | 9 | P3 | Plex-to-IMDb synchronization | [#6](../../issues/6) | Reliable title identity; supported IMDb mechanisms |
 
