@@ -33,7 +33,7 @@ The shared sections contain Plex database/path settings and media-tool executabl
 
 The MP4 normalizer deliberately does **not** implement its own filesystem watcher. Plex already performs media discovery, so the normalizer treats Plex as the catalogue of truth and queries the Plex library database read-only.
 
-Normal operation is incremental: it stores a high-water mark made of Plex's addition timestamp plus `media_parts.id`, then only considers media parts Plex added after that cursor. This is intended for a lightweight hourly Synology Task Scheduler job:
+Normal operation is incremental: it stores a high-water mark made of Plex's addition timestamp plus `media_parts.id`, then only considers media parts Plex added after that cursor. This is intended for a periodic scheduled job:
 
 ```bash
 python3 plextools.py mp4-normalizer run --write
