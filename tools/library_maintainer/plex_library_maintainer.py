@@ -34,6 +34,7 @@ if _REPO_ROOT not in sys.path:
 from plextools_core.config import DEFAULT_CONFIG, load_config
 from plextools_core.planning import OperationProposal, PathChange
 from plextools_core.execution import execute_reviewed
+from plextools_core.collision import CollisionProposal
 from plextools_core.reporting import open_unique_report, write_audit_record
 from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, find_media_tool
@@ -2222,6 +2223,90 @@ def verify_drained_subtitle_directory(subtitle_dir: Path) -> None:
             continue
 
         raise OSError(f"unexpected content remains in subtitle directory: {entry}")
+
+
+def collision_proposal(execution):
+    """Freeze the complete collision plan and source inventory for approval."""
+    changes = []
+    def checked(path):
+        if not path.is_absolute() or ".." in path.parts:
+            raise ValueError("collision requires absolute, normalized paths")
+        if any(part.is_symlink() for part in (path, *path.parents)):
+            raise ValueError("symlinked collision path or ancestor")
+        return str(path)
+
+    def signature(path):
+        checked(path)
+        stat = path.stat()
+        return [stat.st_dev, stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns]
+
+    def change(source, target):
+        checked(source)
+        checked(target)
+        if source == target or target.exists():
+            raise ValueError("collision destination is not available")
+        changes.append(PathChange(source, target))
+        return [str(source), str(target)]
+
+    metadata = execution["metadata_plan"]
+    actions = []
+    for action in execution["actions"]:
+        source = action["source"]
+        checked(source)
+        if (source / "plextools.json").exists() or (source / "plextools.json").is_symlink():
+            raise ValueError("association metadata requires separate review")
+        inventory = [[checked(path), signature(path)] for path in sorted(source.rglob("*"), key=str)]
+        actions.append({
+            "source": str(source),
+            "source_signature": signature(source),
+            "canonical": action["canonical"],
+            "inventory": inventory,
+            "moves": [change(src, dst) + [kind] for src, dst, kind in action["moves"]],
+            "subtitle_dirs": [checked(path) for path in action["subtitle_dirs"]],
+            "subtitle_quarantine": [change(src, dst) for src, dst in action["subtitle_quarantine_targets"]],
+            "leftovers": [checked(path) for path in action["leftovers"]],
+            "quarantine": change(source, action["quarantine_target"]) if action["quarantine_target"] is not None else None,
+        })
+    payload = {
+        "schema_version": 1,
+        "operation": "MERGE",
+        "target": checked(execution["target"]),
+        "create_target": execution["create_target"],
+        "quarantine_root": checked(execution["quarantine_root"]),
+        "accept_title_mismatch": execution["accept_title_mismatch"],
+        "metadata": [checked(metadata.source), checked(metadata.target), metadata.library_id,
+                     metadata.library_name, metadata.title, metadata.year],
+        "actions": actions,
+    }
+    return CollisionProposal(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                                        separators=(",", ":")), tuple(changes))
+
+
+def execute_reviewed_collision(plans, proposal, decisions, *, write=False, log_handle=None, run_id=None):
+    """Rebuild one collision from fresh catalogue plans and execute only an exact approval."""
+    plans = tuple(plans)
+    if write and (log_handle is None or not run_id):
+        raise ValueError("write requires an audit log")
+    payload = proposal.payload()
+    current = None
+
+    def refresh(_):
+        nonlocal current
+        current = build_collision_execution_plan(
+            plans, payload["target"], accept_title_mismatch=payload["accept_title_mismatch"])
+        return collision_proposal(current)
+
+    def execute(_):
+        result = execute_collision_execution_plan(current)
+        if result != 0:
+            raise OSError("collision execution failed; inspect local audit log")
+
+    def audit(status, approved):
+        write_audit_record(log_handle, {"run_id": run_id, "status": status,
+                                         "proposal_id": approved.proposal_id, "operation": "MERGE"})
+
+    return execute_reviewed([proposal], decisions, write=write, refresh=refresh,
+                            execute=execute, audit=audit)
 
 
 def execute_collision_execution_plan(execution) -> int:

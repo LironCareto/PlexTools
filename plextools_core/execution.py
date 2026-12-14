@@ -6,6 +6,7 @@ never invents destinations or grants write authorization.
 from __future__ import annotations
 
 from .review import approved_proposals
+from .collision import CollisionProposal
 
 
 def execute_reviewed(proposals, decisions, *, write=False, refresh, execute, audit):
@@ -26,7 +27,8 @@ def execute_reviewed(proposals, decisions, *, write=False, refresh, execute, aud
 
     sources, targets = set(), set()
     for proposal in selected:
-        for change in proposal.companions + (proposal.primary,):
+        for change in (proposal.changes if isinstance(proposal, CollisionProposal)
+                       else proposal.companions + (proposal.primary,)):
             source, target = change.source, change.target
             if source in sources or target in targets:
                 raise ValueError("overlapping approved operations")

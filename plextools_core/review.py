@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .planning import OperationProposal
+from .collision import CollisionProposal
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,7 @@ class ReviewDecision:
             raise ValueError("decision must be explicitly true or false")
 
 
-def approved_proposals(proposals, decisions) -> tuple[OperationProposal, ...]:
+def approved_proposals(proposals, decisions) -> tuple[OperationProposal | CollisionProposal, ...]:
     """Select exact approved proposals, rejecting stale or ambiguous decisions.
 
     Undecided and rejected proposals are excluded. This does not authorize
@@ -28,7 +29,7 @@ def approved_proposals(proposals, decisions) -> tuple[OperationProposal, ...]:
     proposals = tuple(proposals)
     known = {}
     for proposal in proposals:
-        if not isinstance(proposal, OperationProposal):
+        if not isinstance(proposal, (OperationProposal, CollisionProposal)):
             raise TypeError("expected operation proposal")
         if proposal.proposal_id in known:
             raise ValueError("duplicate proposal")
