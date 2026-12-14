@@ -32,6 +32,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.planning import OperationProposal, PathChange
 from plextools_core.reporting import open_unique_report, write_audit_record
 from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, find_media_tool
@@ -4100,9 +4101,28 @@ def categorize_maintenance(folder_plans, root_plans):
     return groups
 
 
+def maintenance_proposals(folder_plans, root_plans):
+    """Adapt existing validated maintenance plans without reallocating paths."""
+    for plan in folder_plans:
+        yield OperationProposal(
+            "RENAME", rename_category(plan.source.name, plan.target.name, plan.title, plan.year),
+            plan.library_id, plan.library_name, plan.title, plan.year,
+            PathChange(plan.source, plan.target),
+        )
+    for plan in root_plans:
+        if len(plan.companions) != len(plan.companion_targets):
+            raise ValueError("incomplete companion targets")
+        yield OperationProposal(
+            "MOVE", "root_file_move", plan.library_id, plan.library_name, plan.title, plan.year,
+            PathChange(plan.source, plan.target),
+            tuple(PathChange(source, target) for source, target in zip(plan.companions, plan.companion_targets)),
+        )
+
+
 def export_rename_preview(path, folder_plans, root_plans):
     """Return the timestamped preview path, or None when nothing is selected."""
-    if not folder_plans and not root_plans:
+    proposals = tuple(maintenance_proposals(folder_plans, root_plans))
+    if not proposals:
         return None
 
     timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
@@ -4114,12 +4134,13 @@ def export_rename_preview(path, folder_plans, root_plans):
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(["Operation", "Category", "Library", "Current name", "Proposed name",
                          "Current path", "Proposed path", "Associated files"])
-        for operation, plans in (("RENAME", folder_plans), ("MOVE", root_plans)):
-            for plan in plans:
-                proposed_name = plan.target.name if operation == "RENAME" else str(Path(plan.target.parent.name) / plan.target.name)
-                writer.writerow([operation, "root_file_move" if operation == "MOVE" else rename_category(plan.source.name, plan.target.name, plan.title, plan.year), plan.library_name, plan.source.name,
-                                 proposed_name, str(plan.source), str(plan.target),
-                                 len(plan.companions) if operation == "MOVE" else ""])
+        for proposal in proposals:
+            source, target = proposal.primary.source, proposal.primary.target
+            moving = proposal.operation == "MOVE"
+            proposed_name = str(Path(target.parent.name) / target.name) if moving else target.name
+            writer.writerow([proposal.operation, proposal.category, proposal.library_name,
+                             source.name, proposed_name, str(source), str(target),
+                             len(proposal.companions) if moving else ""])
     return output_path
 
 
