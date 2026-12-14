@@ -88,11 +88,11 @@ If `state_file` is empty or omitted, the default is:
 ```
 
 FFmpeg/ffprobe are resolved from the configured paths, `PATH`, common system
-locations, and Synology package paths below `/var/packages/*/target/bin/`.
+locations, and supported platform-specific executable discovery.
 
-## Synology Task Scheduler
+## Scheduled execution
 
-Typical hourly command:
+Example scheduled command:
 
 ```bash
 python3 /path/to/PlexTools/plextools.py mp4-normalizer run --write
