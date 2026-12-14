@@ -1,12 +1,9 @@
-import importlib.util
 import sys
 import unittest
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("maintainer_reviews", Path(__file__).resolve().parents[1] / "tools/library_maintainer/plex_library_maintainer.py")
-lm = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = lm
-spec.loader.exec_module(lm)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "library_maintainer"))
+import plex_library_maintainer as lm
 
 
 class ReviewTests(unittest.TestCase):
