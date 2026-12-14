@@ -33,6 +33,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
 from plextools_core.database import open_readonly
+from plextools_core.inventory import MOVIE, catalogue_parts
 from plextools_core.paths import apply_path_maps, config_path_maps, parse_path_map
 SUSPICIOUS_SIMILARITY_THRESHOLD = 0.55
 DUPLICATE_DURATION_TOLERANCE_SECONDS = 5.0
@@ -453,29 +454,7 @@ def movie_rows(
     conn: sqlite3.Connection,
     library_ids: list[int],
 ) -> list[sqlite3.Row]:
-    if not library_ids:
-        return []
-
-    placeholders = ",".join("?" for _ in library_ids)
-    return conn.execute(
-        f"""
-        SELECT
-            metadata.library_section_id,
-            metadata.id AS metadata_id,
-            metadata.title,
-            metadata.year,
-            parts.file
-        FROM metadata_items AS metadata
-        INNER JOIN media_items AS media
-            ON media.metadata_item_id = metadata.id
-        INNER JOIN media_parts AS parts
-            ON parts.media_item_id = media.id
-        WHERE metadata.library_section_id IN ({placeholders})
-          AND metadata.metadata_type = 1
-        ORDER BY metadata.library_section_id, metadata.id, parts.id
-        """,
-        library_ids,
-    ).fetchall()
+    return catalogue_parts(conn, library_ids, metadata_types=(MOVIE,))
 
 
 def analyze_title_residue(name: str, title: str, year: int | None):
@@ -2518,28 +2497,7 @@ def duplicate_movie_groups(
     if not library_ids:
         return []
 
-    placeholders = ",".join("?" for _ in library_ids)
-    rows = conn.execute(
-        f"""
-        SELECT
-            metadata.library_section_id,
-            metadata.id AS metadata_id,
-            metadata.title,
-            metadata.year,
-            media.id AS media_id,
-            parts.id AS part_id,
-            parts.file
-        FROM metadata_items AS metadata
-        INNER JOIN media_items AS media
-            ON media.metadata_item_id = metadata.id
-        INNER JOIN media_parts AS parts
-            ON parts.media_item_id = media.id
-        WHERE metadata.library_section_id IN ({placeholders})
-          AND metadata.metadata_type = 1
-        ORDER BY metadata.library_section_id, metadata.id, media.id, parts.id
-        """,
-        library_ids,
-    ).fetchall()
+    rows = catalogue_parts(conn, library_ids, metadata_types=(MOVIE,), version_order=True)
 
     movies = {}
     for row in rows:
