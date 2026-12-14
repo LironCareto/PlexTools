@@ -10,41 +10,23 @@ import plex_library_maintainer as module
 
 
 class VisualQualityAssessmentTests(unittest.TestCase):
-    def test_sharper_when_blur_is_materially_lower_without_more_blocking(self):
-        left = {"samples": 6, "blur": 2.0, "blockiness": 1.0}
-        right = {"samples": 6, "blur": 3.0, "blockiness": 1.0}
-
-        label, confidence = module.classify_visual_pair(left, right)
-
-        self.assertEqual(label, "SHARPER")
-        self.assertEqual(confidence, "HIGH")
-
-    def test_cleaner_but_softer_tradeoff(self):
-        left = {"samples": 6, "blur": 3.0, "blockiness": 0.5}
-        right = {"samples": 6, "blur": 2.0, "blockiness": 1.0}
-
-        label, confidence = module.classify_visual_pair(left, right)
-
-        self.assertEqual(label, "CLEANER BUT SOFTER")
-        self.assertEqual(confidence, "HIGH")
-
-    def test_similar_for_small_metric_differences(self):
-        left = {"samples": 6, "blur": 2.05, "blockiness": 1.05}
-        right = {"samples": 6, "blur": 2.0, "blockiness": 1.0}
-
-        label, confidence = module.classify_visual_pair(left, right)
-
-        self.assertEqual(label, "SIMILAR")
-        self.assertEqual(confidence, "MEDIUM")
-
-    def test_inconclusive_when_metrics_missing(self):
-        label, confidence = module.classify_visual_pair(
-            {"samples": 2, "blur": None, "blockiness": None},
-            {"samples": 6, "blur": 2.0, "blockiness": 1.0},
+    def test_visual_pair_assessment(self):
+        cases = (
+            ("sharper", (6, 2.0, 1.0), (6, 3.0, 1.0), "SHARPER", "HIGH"),
+            ("cleaner but softer", (6, 3.0, 0.5), (6, 2.0, 1.0),
+             "CLEANER BUT SOFTER", "HIGH"),
+            ("small differences", (6, 2.05, 1.05), (6, 2.0, 1.0),
+             "SIMILAR", "MEDIUM"),
+            ("missing metrics", (2, None, None), (6, 2.0, 1.0),
+             "INCONCLUSIVE", "LOW"),
         )
-
-        self.assertEqual(label, "INCONCLUSIVE")
-        self.assertEqual(confidence, "LOW")
+        fields = ("samples", "blur", "blockiness")
+        for name, left, right, label, confidence in cases:
+            with self.subTest(case=name):
+                actual = module.classify_visual_pair(
+                    dict(zip(fields, left)), dict(zip(fields, right))
+                )
+                self.assertEqual(actual, (label, confidence))
 
     def test_visual_columns_are_part_of_export_schema(self):
         for field in (
