@@ -23,68 +23,8 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
-
-
-def open_readonly(db_path: Path) -> sqlite3.Connection:
-    """Open a SQLite database with two independent read-only safeguards."""
-    if not db_path.is_file():
-        raise FileNotFoundError(f"Database not found: {db_path}")
-
-    uri = db_path.resolve().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only = ON")
-    return conn
-
-
-def parse_path_map(value: str) -> tuple[str, str]:
-    """Parse FROM=TO used to translate Plex-visible paths to host paths."""
-    if "=" not in value:
-        raise argparse.ArgumentTypeError("path mapping must have the form FROM=TO")
-
-    source, target = value.split("=", 1)
-    source = source.rstrip("/\\")
-    target = target.rstrip("/\\")
-
-    if not source or not target:
-        raise argparse.ArgumentTypeError("path mapping must have the form FROM=TO")
-
-    return source, target
-
-
-def config_path_maps(config: dict) -> list[tuple[str, str]]:
-    """Read path mappings from config.json."""
-    raw = config.get("path_maps", [])
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise ValueError("'path_maps' in config must be a JSON array")
-
-    mappings: list[tuple[str, str]] = []
-    for item in raw:
-        if not isinstance(item, str):
-            raise ValueError("Each 'path_maps' entry must be a string in FROM=TO form")
-        try:
-            mappings.append(parse_path_map(item))
-        except argparse.ArgumentTypeError as exc:
-            raise ValueError(f"Invalid path mapping in config: {item!r}") from exc
-
-    return mappings
-
-
-def apply_path_maps(path: str, mappings: list[tuple[str, str]]) -> Path:
-    """Apply the first matching Plex-path to local-path mapping."""
-    for source, target in mappings:
-        if path == source:
-            return Path(target)
-
-        for separator in ("/", "\\"):
-            prefix = source + separator
-            if path.startswith(prefix):
-                remainder = path[len(source) :].lstrip("/\\")
-                return Path(target) / Path(remainder)
-
-    return Path(path)
+from plextools_core.database import open_readonly
+from plextools_core.paths import apply_path_maps, config_path_maps, parse_path_map
 
 
 def normalize_extension(codec: str | None) -> str:
