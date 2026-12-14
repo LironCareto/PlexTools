@@ -32,6 +32,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from plextools_core.config import DEFAULT_CONFIG, load_config
+from plextools_core.reporting import open_unique_report, write_audit_record
 from plextools_core.probe import ProbeError, probe_json
 from plextools_core.media_tools import configured_executable, find_media_tool
 from plextools_core.database import open_readonly
@@ -293,15 +294,7 @@ def create_rename_log():
 
     timestamp = datetime.now().astimezone()
     base_id = timestamp.strftime("%Y%m%d-%H%M%S-%f")
-    index = 0
-    while True:
-        run_id = base_id if index == 0 else f"{base_id}-{index}"
-        log_path = log_dir / f"renames-{run_id}.log"
-        try:
-            handle = log_path.open("x", encoding="utf-8")
-            break
-        except FileExistsError:
-            index += 1
+    log_path, handle, run_id = open_unique_report(log_dir / "renames.log", base_id)
 
     header = {
         "timestamp": timestamp.isoformat(timespec="microseconds"),
@@ -311,8 +304,7 @@ def create_rename_log():
         "mode": "write",
     }
     try:
-        handle.write(json.dumps(header, ensure_ascii=False) + "\n")
-        handle.flush()
+        write_audit_record(handle, header)
     except BaseException:
         handle.close()
         raise
@@ -333,8 +325,7 @@ def write_rename_log(handle, run_id: str, status: str, plan, error=None, target=
     if error is not None:
         record["error"] = str(error)
 
-    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    handle.flush()
+    write_audit_record(handle, record)
 
 
 def split_suspicious_plans(
@@ -635,15 +626,10 @@ def export_review_preview(path, cases):
     if not rows:
         return None
     stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
-    index = 0
-    while True:
-        suffix = stamp if not index else f"{stamp}-{index}"
-        output = path.with_name(f"{path.stem}-{suffix}{path.suffix or '.tsv'}")
-        try:
-            handle = output.open("x", encoding="utf-8-sig", newline="")
-            break
-        except FileExistsError:
-            index += 1
+    output, handle, _ = open_unique_report(
+        path if path.suffix else path.with_suffix(".tsv"),
+        stamp, encoding="utf-8-sig", newline="",
+    )
     with handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(REVIEW_FIELDS)
@@ -704,14 +690,12 @@ def apply_association_review(path, cases, write, summary):
             if folder.is_symlink() or not folder.is_dir():
                 raise ValueError(f"folder changed after validation: {folder}")
             record = {"run_id": run_id, "target": str(target), "data": data}
-            audit.write(json.dumps(dict(record, status="METADATA_INTENT"), ensure_ascii=False) + "\n")
-            audit.flush()
+            write_audit_record(audit, dict(record, status="METADATA_INTENT"))
             # Exclusive create, never overwrite a local declaration.
             with target.open("x", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False, indent=2)
                 handle.write("\n")
-            audit.write(json.dumps(dict(record, status="METADATA_CREATED"), ensure_ascii=False) + "\n")
-            audit.flush()
+            write_audit_record(audit, dict(record, status="METADATA_CREATED"))
     return 0
 
 
@@ -2217,8 +2201,7 @@ def write_m3_audit(handle, run_id: str, status: str, source: Path, target: Path 
         "title": plan.title,
         "year": plan.year,
     }
-    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    handle.flush()
+    write_audit_record(handle, record)
 
 
 def verify_drained_subtitle_directory(subtitle_dir: Path) -> None:
@@ -4123,16 +4106,10 @@ def export_rename_preview(path, folder_plans, root_plans):
         return None
 
     timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
-    index = 0
-    while True:
-        run_id = timestamp if index == 0 else f"{timestamp}-{index}"
-        output_path = path.with_name(f"{path.stem}-{run_id}{path.suffix or '.tsv'}")
-        try:
-            handle = output_path.open("x", encoding="utf-8-sig", newline="")
-            break
-        except FileExistsError:
-            index += 1
-
+    output_path, handle, _ = open_unique_report(
+        path if path.suffix else path.with_suffix(".tsv"),
+        timestamp, encoding="utf-8-sig", newline="",
+    )
     with handle:
         writer = csv.writer(handle, delimiter="\t")
         writer.writerow(["Operation", "Category", "Library", "Current name", "Proposed name",
